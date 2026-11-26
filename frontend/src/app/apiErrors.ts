@@ -47,6 +47,8 @@ const REASON_MESSAGES: Record<string, string> = {
     "Já existe presidente CPCA para esta OM. Confirme ciência para prosseguir com a troca.",
   CPCA_PRESIDENT_REQUEST_ALREADY_PENDING:
     "Já existe uma solicitação pendente para este militar nessa OM.",
+  CPCA_PRESIDENT_REQUEST_ALREADY_APPROVED:
+    'Este militar já está homologado como presidente CPCA desta OM. Consulte a aba "Acompanhar" ou faça login para acessar o sistema.',
   CPCA_PRESIDENT_REQUEST_ALREADY_PROCESSED:
     "Esta solicitação já foi processada anteriormente.",
   CPCA_PRESIDENT_REQUEST_RESUBMISSION_ONLY_AFTER_REJECTION:

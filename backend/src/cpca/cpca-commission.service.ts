@@ -287,10 +287,22 @@ export class CpcaCommissionService {
       priorSameOmApplicant.length > 0
         ? priorSameOmApplicant[priorSameOmApplicant.length - 1]
         : null;
-    if (priorTail && priorTail.status !== 'REJECTED') {
-      throwError('VALIDATION_ERROR', {
-        reason: 'CPCA_PRESIDENT_REQUEST_RESUBMISSION_ONLY_AFTER_REJECTION',
-      });
+    // Uma homologação antiga só bloqueia novo cadastro se o vínculo está vigente.
+    if (priorTail?.status === 'APPROVED') {
+      const currentPresident =
+        await this.prisma.cpcaCommissionPresident.findUnique({
+          where: { omId: locality.id },
+          select: { userId: true },
+        });
+      const applicantUserIds = new Set([
+        user.id,
+        ...priorSameOmApplicant.map((row) => row.applicantUserId),
+      ]);
+      if (currentPresident && applicantUserIds.has(currentPresident.userId)) {
+        throwError('VALIDATION_ERROR', {
+          reason: 'CPCA_PRESIDENT_REQUEST_ALREADY_APPROVED',
+        });
+      }
     }
 
     const chainRootId =

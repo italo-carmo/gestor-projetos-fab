@@ -68,7 +68,9 @@ export function getCpcaSelfRegistrationStatusMeta(
       alertSeverity: "success" as const,
       description: accessGranted
         ? "Sua solicitação foi homologada e o acesso já está liberado no sistema."
-        : "Sua solicitação foi homologada. Caso o acesso ainda não apareça, atualize a página e tente entrar novamente.",
+        : accessGranted === false
+          ? 'Sua solicitação foi homologada, mas o vínculo de presidente desta OM não está mais ativo. Para solicitar nova homologação, preencha a aba "Solicitar".'
+          : "Sua solicitação foi homologada.",
     };
   }
   if (status === "REJECTED") {

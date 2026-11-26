@@ -56,6 +56,17 @@ describe("cpcaSelfRegistrationStatus helpers", () => {
     ).toBe(false);
   });
 
+  it("orienta nova homologação somente quando o vínculo foi confirmado como inativo", () => {
+    expect(
+      getCpcaSelfRegistrationStatusMeta("APPROVED", false).description,
+    ).toBe(
+      'Sua solicitação foi homologada, mas o vínculo de presidente desta OM não está mais ativo. Para solicitar nova homologação, preencha a aba "Solicitar".',
+    );
+    expect(getCpcaSelfRegistrationStatusMeta("APPROVED").description).toBe(
+      "Sua solicitação foi homologada.",
+    );
+  });
+
   it("exibe acesso liberado quando a última solicitação está homologada", () => {
     expect(
       hasCpcaSelfRegistrationApprovedAccess({

@@ -1115,6 +1115,164 @@ describe('CpcaCommissionService', () => {
     expect(result.pendingCount).toBe(6);
   });
 
+  describe('novo cadastro após homologação anterior', () => {
+    let prisma: ReturnType<typeof createPrismaMock>;
+    let service: CpcaCommissionService;
+    const approvedRequest = {
+      id: 'req-approved-1',
+      omId: om.id,
+      applicantUserId: 'user-pres-1',
+      applicantIdentifier: 'presidente@fab.mil.br',
+      applicantUid: 'uid-pres-1',
+      status: 'APPROVED',
+      retryRootRequestId: null,
+      attemptNumber: 1,
+      createdAt: new Date('2026-04-21T10:00:00Z'),
+    };
+    const payload = {
+      identifier: 'presidente@fab.mil.br',
+      localityId: om.id,
+      isSubstitution: true,
+      bulletinNumber: 'BOL 102',
+      bulletinFile: {
+        originalname: 'boletim-publicacao.pdf',
+        mimetype: 'application/pdf',
+        size: 1024,
+        buffer: Buffer.from('%PDF-1.4'),
+      } as Express.Multer.File,
+    };
+
+    beforeEach(() => {
+      prisma = createPrismaMock();
+      const ldap = createLdapMock();
+      service = new CpcaCommissionService(
+        prisma as any,
+        createAuditMock() as any,
+        ldap as any,
+      );
+      (resolveBestOmByFabOm as jest.Mock).mockResolvedValue(om);
+      ldap.lookupByEmail.mockResolvedValue({
+        uid: 'uid-pres-1',
+        email: 'presidente@fab.mil.br',
+        name: 'Cel Presidente',
+        fabom: 'BACO',
+      });
+      prisma.om.findUnique.mockResolvedValue(om);
+      prisma.user.findMany.mockResolvedValue([]);
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({
+        id: 'user-pres-1',
+        name: 'Cel Presidente',
+        email: 'presidente@fab.mil.br',
+        ldapUid: 'uid-pres-1',
+      });
+      prisma.cpcaPresidentSelfRegistration.findMany.mockResolvedValue([
+        approvedRequest,
+      ]);
+      prisma.cpcaPresidentSelfRegistration.create.mockResolvedValue({
+        id: 'req-new-2',
+        status: 'PENDING',
+        createdAt: new Date('2026-04-22T13:00:00Z'),
+        attemptNumber: 2,
+        om,
+      });
+    });
+
+    it.each([null, { userId: 'another-president' }])(
+      'permite nova solicitação pendente quando o vínculo anterior não está vigente (%j)',
+      async (currentPresident) => {
+        prisma.cpcaCommissionPresident.findUnique.mockResolvedValue(
+          currentPresident,
+        );
+
+        const result = await service.createSelfRegistration(payload);
+
+        expect(result.request.status).toBe('PENDING');
+        expect(
+          prisma.cpcaPresidentSelfRegistration.create,
+        ).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              retryRootRequestId: 'req-approved-1',
+              previousAttemptId: 'req-approved-1',
+              attemptNumber: 2,
+            }),
+          }),
+        );
+        expect(prisma.cpcaCommissionPresident.upsert).not.toHaveBeenCalled();
+        expect(prisma.userRole.createMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['user-pres-1', 'user-pres-legacy'])(
+      'orienta o militar já designado como presidente, inclusive com usuário legado (%s)',
+      async (currentPresidentUserId) => {
+        prisma.cpcaPresidentSelfRegistration.findMany.mockResolvedValue([
+          { ...approvedRequest, applicantUserId: currentPresidentUserId },
+        ]);
+        prisma.cpcaCommissionPresident.findUnique.mockResolvedValue({
+          userId: currentPresidentUserId,
+        });
+
+        await expect(
+          service.createSelfRegistration(payload),
+        ).rejects.toMatchObject({
+          response: {
+            details: { reason: 'CPCA_PRESIDENT_REQUEST_ALREADY_APPROVED' },
+          },
+        });
+
+        expect(
+          prisma.cpcaPresidentSelfRegistration.create,
+        ).not.toHaveBeenCalled();
+        expect(persistCpcaPresidentBulletinFile).not.toHaveBeenCalled();
+      },
+    );
+
+    it('mantém o bloqueio de solicitações pendentes', async () => {
+      prisma.cpcaPresidentSelfRegistration.findMany.mockResolvedValue([
+        { ...approvedRequest, status: 'PENDING' },
+      ]);
+
+      await expect(
+        service.createSelfRegistration(payload),
+      ).rejects.toMatchObject({
+        response: {
+          details: { reason: 'CPCA_PRESIDENT_REQUEST_ALREADY_PENDING' },
+        },
+      });
+
+      expect(
+        prisma.cpcaPresidentSelfRegistration.create,
+      ).not.toHaveBeenCalled();
+      expect(persistCpcaPresidentBulletinFile).not.toHaveBeenCalled();
+    });
+
+    it('reserva o reenvio explícito às solicitações rejeitadas', async () => {
+      prisma.cpcaPresidentSelfRegistration.findUnique.mockResolvedValue(
+        approvedRequest,
+      );
+
+      await expect(
+        service.createSelfRegistration({
+          ...payload,
+          resubmissionOfId: approvedRequest.id,
+        }),
+      ).rejects.toMatchObject({
+        response: {
+          details: {
+            reason: 'CPCA_PRESIDENT_REQUEST_RESUBMISSION_ONLY_AFTER_REJECTION',
+          },
+        },
+      });
+
+      expect(
+        prisma.cpcaPresidentSelfRegistration.create,
+      ).not.toHaveBeenCalled();
+      expect(persistCpcaPresidentBulletinFile).not.toHaveBeenCalled();
+    });
+  });
+
   it('permite reenviar uma autoinscrição rejeitada preservando o vínculo com a tentativa anterior', async () => {
     const prisma = createPrismaMock();
     const audit = createAuditMock();
