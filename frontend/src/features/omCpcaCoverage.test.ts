@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildOmCpcaCoverageSummary,
+  didOmCpcaManagedIdsChange,
   formatOmCpcaPresidentBadgeLabel,
+  getOmCpcaCoverageBlock,
   hasOmCpcaPresident,
   isOmCoveredByCpca,
   matchesOmCpcaCoverageFilter,
@@ -55,6 +57,23 @@ describe("omCpcaCoverage", () => {
       covered: 2,
       uncovered: 1,
     });
+  });
+
+  it("bloqueia CPCA própria e cobertura de outra comissão, mas preserva o vínculo atual", () => {
+    expect(getOmCpcaCoverageBlock(ownCpca, "manager-1")).toBe("OWN_CPCA");
+    expect(getOmCpcaCoverageBlock(managedByOther, "manager-2")).toBe(
+      "MANAGED_BY_OTHER",
+    );
+    expect(getOmCpcaCoverageBlock(managedByOther, "manager-1")).toBeNull();
+    expect(getOmCpcaCoverageBlock(uncovered, "manager-1")).toBeNull();
+  });
+
+  it("detecta mudanças na cobertura independentemente da ordem de seleção", () => {
+    expect(didOmCpcaManagedIdsChange([], [])).toBe(false);
+    expect(didOmCpcaManagedIdsChange(["a", "b"], ["b", "a"])).toBe(false);
+    expect(didOmCpcaManagedIdsChange(["a"], ["b"])).toBe(true);
+    expect(didOmCpcaManagedIdsChange(["a"], [])).toBe(true);
+    expect(didOmCpcaManagedIdsChange([], ["a"])).toBe(true);
   });
 
   it("filtra pela cobertura real da OM", () => {

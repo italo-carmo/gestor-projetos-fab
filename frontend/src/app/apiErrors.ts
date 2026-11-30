@@ -79,6 +79,8 @@ const REASON_MESSAGES: Record<string, string> = {
     "O presidente da comissão não pode ser adicionado como membro.",
   CPCA_COVERAGE_REQUEST_ALREADY_PENDING:
     "Já existe uma solicitação pendente de alteração de cobertura para esta OM.",
+  LOCALITY_INVALID_ID:
+    "Uma das OMs selecionadas não está mais disponível. Recarregue a página e revise a cobertura.",
   CPCA_PRESIDENT_NOMINATION_ALREADY_PENDING:
     "Já existe uma solicitação pendente de sucessão da presidência para esta OM.",
   CPCA_CHECKLIST_EMAIL_REQUIRED:
@@ -148,6 +150,30 @@ export function parseApiError(error: unknown): ApiErrorPayload {
       typeof data.details?.field === "string" ? data.details.field : undefined;
     const reasonRaw = data.details?.reason;
     const reason = typeof reasonRaw === "string" ? reasonRaw : undefined;
+    if (
+      reason === "CPCA_COVERAGE_TARGET_ALREADY_ASSIGNED" ||
+      reason === "CPCA_COVERAGE_TARGET_ALREADY_HAS_CPCA"
+    ) {
+      const readDetail = (key: string) => {
+        const value = data.details?.[key];
+        return typeof value === "string" ? value.trim() : "";
+      };
+      if (reason === "CPCA_COVERAGE_TARGET_ALREADY_HAS_CPCA") {
+        const om = readDetail("localityCode") || readDetail("localityName");
+        return {
+          ...data,
+          message: `${om ? `A OM ${om}` : "Uma das OMs selecionadas"} já possui CPCA própria e não pode ser vinculada a outra comissão.`,
+        };
+      }
+      const om =
+        readDetail("managedLocalityCode") || readDetail("managedLocalityName");
+      const manager =
+        readDetail("managerLocalityCode") || readDetail("managerLocalityName");
+      return {
+        ...data,
+        message: `${om ? `A OM ${om}` : "Uma das OMs selecionadas"} já é coberta ${manager ? `pela CPCA da OM ${manager}` : "por outra comissão"}. Para transferir a cobertura, remova primeiro o vínculo atual.`,
+      };
+    }
     if (data.code === "CONFLICT_UNIQUE" && field === "code") {
       return {
         ...data,

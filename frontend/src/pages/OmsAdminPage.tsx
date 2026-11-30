@@ -41,7 +41,9 @@ import { ErrorState } from "../components/states/ErrorState";
 import { SkeletonState } from "../components/states/SkeletonState";
 import {
   buildOmCpcaCoverageSummary,
+  didOmCpcaManagedIdsChange,
   formatOmCpcaPresidentBadgeLabel,
+  getOmCpcaCoverageBlock,
   matchesOmCpcaCoverageFilter,
   matchesOmCpcaPresidentFilter,
   resolveOmCpcaCoverageStatus,
@@ -359,7 +361,8 @@ export function OmsAdminPage() {
           code: item.code,
           name: item.name,
           uf: item.uf ?? null,
-          hasCpca: Boolean(item.hasCpca),
+          block: getOmCpcaCoverageBlock(item, editingLocalityId),
+          managerCode: item.cpcaManagedByLocality?.code,
         }))
         .sort((a, b) =>
           formatOmLabel(a.code, a.name).localeCompare(
@@ -550,17 +553,30 @@ export function OmsAdminPage() {
       return;
     }
 
+    let omSaved = false;
     try {
       if (editing) {
+        const managedLocalityIds = form.hasCpca ? form.managedLocalityIds : [];
         await updateLocality.mutateAsync({ id: editing.id, payload });
-        if (canEditCoverageAssignments) {
-          await updateCpcaCoverage.mutateAsync({
+        omSaved = true;
+        let coverageRequested = false;
+        if (
+          canEditCoverageAssignments &&
+          didOmCpcaManagedIdsChange(
+            editing.cpcaManagedLocalityIds ?? [],
+            managedLocalityIds,
+          )
+        ) {
+          const result = await updateCpcaCoverage.mutateAsync({
             localityId: editing.id,
-            managedLocalityIds: form.hasCpca ? form.managedLocalityIds : [],
+            managedLocalityIds,
           });
+          coverageRequested = result?.mode === "REQUESTED";
         }
         toast.push({
-          message: "OM atualizada com sucesso.",
+          message: coverageRequested
+            ? "OM atualizada. Solicitação de cobertura enviada para homologação."
+            : "OM atualizada com sucesso.",
           severity: "success",
         });
       } else {
@@ -569,8 +585,11 @@ export function OmsAdminPage() {
       }
       closeDrawer();
     } catch (error) {
+      const message = parseApiError(error).message;
       toast.push({
-        message: parseApiError(error).message ?? "Erro ao salvar OM.",
+        message: omSaved
+          ? `Os dados da OM foram salvos, mas a cobertura não foi atualizada.${message ? ` ${message}` : ""}`
+          : (message ?? "Erro ao salvar OM."),
         severity: "error",
       });
     }
@@ -1293,10 +1312,17 @@ export function OmsAdminPage() {
                   }))
                 }
                 isOptionEqualToValue={(option, value) => option.id === value.id}
-                getOptionDisabled={(option) => option.hasCpca}
-                getOptionLabel={(option) =>
-                  `${formatOmLabel(option.code, option.name)}${option.uf ? ` - ${option.uf}` : ""}`
-                }
+                getOptionDisabled={(option) => Boolean(option.block)}
+                getOptionLabel={(option) => {
+                  const label = `${formatOmLabel(option.code, option.name)}${option.uf ? ` - ${option.uf}` : ""}`;
+                  if (option.block === "OWN_CPCA") {
+                    return `${label} (CPCA própria)`;
+                  }
+                  if (option.block === "MANAGED_BY_OTHER") {
+                    return `${label} (coberta por ${option.managerCode || "outra OM"})`;
+                  }
+                  return label;
+                }}
                 renderInput={(params) => (
                   <TextField
                     {...params}
@@ -1304,7 +1330,7 @@ export function OmsAdminPage() {
                     label="OMs gerenciadas pela CPCA desta OM"
                     helperText={
                       form.hasCpca
-                        ? "A própria OM já faz parte da cobertura automaticamente. OMs com CPCA próprio ficam bloqueadas. Seleções já feitas continuam preservadas mesmo quando o filtro por UF estiver ativo."
+                        ? "A própria OM já faz parte da cobertura. OMs com CPCA própria ou cobertas por outra comissão não podem ser vinculadas. O filtro por UF preserva as seleções."
                         : 'Ative "Possui CPCA = Sim" para configurar a cobertura desta comissão.'
                     }
                   />
@@ -1676,7 +1702,11 @@ export function OmsAdminPage() {
                 onClick={() => {
                   void handleSave();
                 }}
-                disabled={createLocality.isPending || updateLocality.isPending}
+                disabled={
+                  createLocality.isPending ||
+                  updateLocality.isPending ||
+                  updateCpcaCoverage.isPending
+                }
               >
                 Salvar
               </Button>

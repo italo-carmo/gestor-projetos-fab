@@ -18,6 +18,45 @@ it("traduz a data obrigatória do procedimento aberto", () => {
   ).toBe("Informe a data de início do procedimento.");
 });
 
+describe("erros ao salvar a cobertura CPCA", () => {
+  it.each([
+    {
+      details: {
+        reason: "CPCA_COVERAGE_TARGET_ALREADY_ASSIGNED",
+        managedLocalityCode: "BASV",
+        managerLocalityCode: "BACO",
+      },
+      message:
+        "A OM BASV já é coberta pela CPCA da OM BACO. Para transferir a cobertura, remova primeiro o vínculo atual.",
+    },
+    {
+      details: {
+        reason: "CPCA_COVERAGE_TARGET_ALREADY_HAS_CPCA",
+        localityCode: "BASV",
+      },
+      message:
+        "A OM BASV já possui CPCA própria e não pode ser vinculada a outra comissão.",
+    },
+    {
+      details: { reason: "LOCALITY_INVALID_ID" },
+      message:
+        "Uma das OMs selecionadas não está mais disponível. Recarregue a página e revise a cobertura.",
+    },
+  ])("explica o motivo $details.reason", ({ details, message }) => {
+    expect(
+      parseApiError({
+        response: {
+          data: {
+            code: "VALIDATION_ERROR",
+            message: "Dados inválidos.",
+            details,
+          },
+        },
+      }).message,
+    ).toBe(message);
+  });
+});
+
 describe("erros da importação do Google Sheets", () => {
   it.each([
     "domestic_violence",

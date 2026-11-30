@@ -44,6 +44,28 @@ export function isOmCoveredByCpca(item: OmCpcaCoverageLike) {
   return resolveOmCpcaCoverageStatus(item) !== "UNCOVERED";
 }
 
+export function getOmCpcaCoverageBlock(
+  item: OmCpcaCoverageLike,
+  managerOmId: string,
+) {
+  if (item.hasCpca) return "OWN_CPCA";
+  const currentManagerId = item.cpcaManagedByLocality?.id;
+  return currentManagerId && currentManagerId !== managerOmId
+    ? "MANAGED_BY_OTHER"
+    : null;
+}
+
+export function didOmCpcaManagedIdsChange(
+  previousIds: string[],
+  nextIds: string[],
+) {
+  const previous = new Set(previousIds);
+  const next = new Set(nextIds);
+  return (
+    previous.size !== next.size || [...next].some((id) => !previous.has(id))
+  );
+}
+
 export function matchesOmCpcaCoverageFilter(
   item: OmCpcaCoverageLike,
   filter: OmCpcaCoverageFilter,
