@@ -832,9 +832,14 @@ function getValidationTooltip(validation: any) {
   )}`;
 }
 
-function statusOptionsForStep(step: number, currentStatus: string) {
+function statusOptionsForStep(
+  step: number,
+  currentStatus: string,
+  allowProcedureConclusion = false,
+) {
   const allowed = new Set(STEP_STATUS_OPTIONS[step] ?? []);
   if (currentStatus && step !== 3) allowed.add(currentStatus);
+  if (allowProcedureConclusion) allowed.add("CONCLUDED");
   return WORKFLOW_STATUS_OPTIONS.filter((item) => allowed.has(item.value));
 }
 
@@ -2197,11 +2202,12 @@ export function CpcaCasesPage({
       }
     } catch (error) {
       const parsedError = parseApiError(error);
-      if (
-        parsedError.details?.field === "archiveReason" ||
-        parsedError.details?.field === "procedureStartDate"
-      ) {
+      const { field, reason, from, to } = parsedError.details ?? {};
+      if (field === "archiveReason" || field === "procedureStartDate") {
         setActiveStep(2);
+      }
+      if (field === "outcomeSummary" || field === "accusedDefenseEnsured") {
+        setActiveStep(3);
       }
       const review = allowSummaryPrivacyOverride
         ? null
@@ -2210,10 +2216,20 @@ export function CpcaCasesPage({
         setSummaryPrivacyReview(review);
         return;
       }
-      toast.push({
-        message: parsedError.message ?? `Erro ao salvar caso ${workflowLabel}.`,
-        severity: "error",
-      });
+      let message =
+        parsedError.message ?? `Erro ao salvar caso ${workflowLabel}.`;
+      if (reason === "INVALID_STATUS_TRANSITION") {
+        const currentStatus = WORKFLOW_STATUS_OPTIONS.find(
+          (item) => item.value === from,
+        );
+        const requestedStatus = WORKFLOW_STATUS_OPTIONS.find(
+          (item) => item.value === to,
+        );
+        if (currentStatus && requestedStatus) {
+          message = `O reporte está em “${currentStatus.label}”. A mudança para “${requestedStatus.label}” foi bloqueada.`;
+        }
+      }
+      toast.push({ message, severity: "error" });
     } finally {
       setSummarySaveState("idle");
     }
@@ -2981,11 +2997,13 @@ export function CpcaCasesPage({
                     }))
                   }
                 >
-                  {statusOptionsForStep(2, form.status).map((item) => (
-                    <MenuItem key={item.value} value={item.value}>
-                      {item.label}
-                    </MenuItem>
-                  ))}
+                  {statusOptionsForStep(2, form.status, !isSmifWorkflow).map(
+                    (item) => (
+                      <MenuItem key={item.value} value={item.value}>
+                        {item.label}
+                      </MenuItem>
+                    ),
+                  )}
                 </TextField>
               </Box>
 
@@ -3214,6 +3232,7 @@ export function CpcaCasesPage({
                             {statusOptionsForStep(
                               2,
                               form.subsequentProcedureStatus,
+                              !isSmifWorkflow,
                             ).map((item) => (
                               <MenuItem key={item.value} value={item.value}>
                                 {item.label}
@@ -3378,8 +3397,9 @@ export function CpcaCasesPage({
             {statusOptionsForStep(3, form.status)
               .filter(
                 (item) =>
+                  !isSmifWorkflow ||
                   !isCreateMode ||
-                  !["CONCLUDED", "ARCHIVED"].includes(item.value),
+                  item.value !== "CONCLUDED",
               )
               .map((item) => (
                 <MenuItem key={item.value} value={item.value}>

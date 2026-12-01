@@ -1,15 +1,15 @@
 # Deploy em Desenvolvimento (Sem Docker)
 
-Fluxo oficial para publicar no servidor de desenvolvimento `172.16.31.177`.
+Fluxo oficial para publicar no servidor de desenvolvimento `172.16.31.178`.
 
 **Regra fixa de ambientes:**
-- Desenvolvimento: `172.16.31.177`
-- Producao: `172.16.31.178`
+- Desenvolvimento: `172.16.31.178`
+- Producao: `172.16.31.177`
 
 Antes de executar qualquer comando, confirme que a solicitacao e de **desenvolvimento**. Se a solicitacao for de producao, use [`DEPLOY_PRODUCAO.md`](./DEPLOY_PRODUCAO.md).
 
 ## Topologia de desenvolvimento
-- Host: `172.16.31.177`
+- Host: `172.16.31.178`
 - Usuario: `root`
 - Codigo fonte com git: `/home/sddm/gestor-projetos-fab`
 - Runtime servido pelo Nginx/Systemd: `/opt/gestao-projetos`
@@ -19,15 +19,15 @@ Antes de executar qualquer comando, confirme que a solicitacao e de **desenvolvi
 ## Checklist rapido antes de deploy
 1. Confirmar que o deploy solicitado e para **desenvolvimento**.
 2. Confirmar commit esperado em `origin/main`.
-3. Garantir acesso SSH ao servidor `172.16.31.177` com usuario `root`.
+3. Garantir acesso SSH ao servidor `172.16.31.178` com usuario `root`.
 4. Fazer deploy sempre para `/opt/gestao-projetos` (nao apenas em `/home/sddm/...`).
-5. Nao usar `172.16.31.178` neste fluxo.
+5. Nao usar `172.16.31.177` neste fluxo.
 
 ## Deploy completo (passo a passo)
 
 ### 1) Atualizar codigo fonte (repo git)
 ```bash
-ssh root@172.16.31.177
+ssh root@172.16.31.178
 cd /home/sddm/gestor-projetos-fab
 git checkout main
 git pull --ff-only origin main
@@ -88,7 +88,7 @@ sed -n '1,40p' /opt/gestao-projetos/frontend/dist/index.html
 
 ## Comando unico (desenvolvimento)
 ```bash
-ssh root@172.16.31.177 'bash -s' <<'REMOTE'
+ssh root@172.16.31.178 'bash -s' <<'REMOTE'
 set -e
 cd /home/sddm/gestor-projetos-fab
 git checkout main

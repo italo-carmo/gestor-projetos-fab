@@ -41,6 +41,7 @@ type MockCoverageRequest = {
   id: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   createdAt: string;
+  coverageRevision: string;
   requestedByUser: {
     id: string;
     name: string;
@@ -312,6 +313,7 @@ function buildApprovalRequests(scenario: CpcaE2eScenario) {
       type: 'COVERAGE',
       status: 'PENDING',
       createdAt: scenario.state.pendingCoverageRequest.createdAt,
+      coverageRevision: scenario.state.pendingCoverageRequest.coverageRevision,
       locality: scenario.managerOm,
       requestedByUser: scenario.state.pendingCoverageRequest.requestedByUser,
       requestedManagedLocalities:
@@ -578,7 +580,11 @@ async function handleApiRequest(
     const items = buildApprovalRequests(scenario).filter(
       (item) => String(item.status) === status,
     );
-    return json(route, 200, { items, pendingCount: pendingCount(scenario) });
+    return json(route, 200, {
+      items,
+      pendingCount: pendingCount(scenario),
+      canDecide: actor.roleName === 'TI' || actor.roleName === 'COMGEP',
+    });
   }
 
   if (
@@ -880,6 +886,15 @@ async function handleApiRequest(
     if (!scenario.state.pendingCoverageRequest) {
       return json(route, 404, { message: 'Solicitação não encontrada.' });
     }
+    if (
+      request.postDataJSON()?.coverageRevision !==
+      scenario.state.pendingCoverageRequest.coverageRevision
+    ) {
+      return json(route, 400, {
+        message: 'Dados inválidos.',
+        details: { reason: 'CPCA_COVERAGE_REQUEST_CHANGED' },
+      });
+    }
     scenario.state.pendingCoverageRequest.status = 'APPROVED';
     scenario.state.managedLocalities = [
       ...scenario.state.pendingCoverageRequest.requestedManagedLocalities,
@@ -921,6 +936,15 @@ async function handleApiRequest(
   ) {
     if (!scenario.state.pendingCoverageRequest) {
       return json(route, 404, { message: 'Solicitação não encontrada.' });
+    }
+    if (
+      request.postDataJSON()?.coverageRevision !==
+      scenario.state.pendingCoverageRequest.coverageRevision
+    ) {
+      return json(route, 400, {
+        message: 'Dados inválidos.',
+        details: { reason: 'CPCA_COVERAGE_REQUEST_CHANGED' },
+      });
     }
     scenario.state.pendingCoverageRequest.status = 'REJECTED';
     scenario.state.history.unshift({
@@ -1004,6 +1028,7 @@ async function handleApiRequest(
     const body = request.postDataJSON() as {
       localityId: string;
       managedLocalityIds: string[];
+      coverageRevision?: string;
     };
     const requestedLocalities = body.managedLocalityIds
       .map((id) =>
@@ -1033,10 +1058,19 @@ async function handleApiRequest(
       return json(route, 200, { mode: 'APPLIED' });
     }
 
+    const pending = scenario.state.pendingCoverageRequest;
+    if (body.coverageRevision !== pending?.coverageRevision) {
+      return json(route, 400, {
+        message: 'Dados inválidos.',
+        details: { reason: 'CPCA_COVERAGE_REQUEST_CHANGED' },
+      });
+    }
+    const id = pending?.id ?? `${scenario.namespace}-coverage-request`;
     scenario.state.pendingCoverageRequest = {
-      id: `${scenario.namespace}-coverage-request`,
+      id,
       status: 'PENDING',
-      createdAt: isoNow(20),
+      createdAt: pending?.createdAt ?? isoNow(20),
+      coverageRevision: `${id}:${scenario.state.history.length}`,
       requestedByUser: {
         id: actor.id,
         name: actor.name,
@@ -1046,8 +1080,12 @@ async function handleApiRequest(
     };
     scenario.state.history.unshift({
       id: nextHistoryId(scenario.namespace, scenario.state.history.length),
-      action: 'cpca_coverage_requested',
-      actionLabel: 'Solicitação de cobertura criada',
+      action: pending
+        ? 'cpca_coverage_request_updated'
+        : 'cpca_coverage_requested',
+      actionLabel: pending
+        ? 'Solicitação de cobertura atualizada'
+        : 'Solicitação de cobertura criada',
       summary: `Cobertura proposta para ${requestedLocalities.length} OM(s) adicional(is).`,
       createdAt: isoNow(20),
       actor: {
@@ -1056,7 +1094,7 @@ async function handleApiRequest(
         email: actor.email,
       },
     });
-    return json(route, 200, { mode: 'REQUESTED' });
+    return json(route, 200, { mode: 'REQUESTED', revised: Boolean(pending) });
   }
 
   if (

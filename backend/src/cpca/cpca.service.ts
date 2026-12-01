@@ -1989,7 +1989,8 @@ export class CpcaService {
     const complaintModel = (this.prisma as any).cpcComplaintCase;
     const historyModel = (this.prisma as any).cpcComplaintStatusHistory;
 
-    const status = payload.status ?? 'RECEIVED';
+    const requestedStatus = payload.status ?? 'RECEIVED';
+    const isCpcaWorkflow = workflowContext.workflowScope === 'CPCA';
     const requestedProcedureType = payload.procedureType ?? 'NOT_DEFINED';
     const processOpened =
       payload.processOpened ??
@@ -2021,6 +2022,10 @@ export class CpcaService {
     );
     const procedureType =
       processOpened === false ? 'NOT_DEFINED' : requestedProcedureType;
+    const procedureCurrentSituation =
+      processOpened === false
+        ? null
+        : this.cleanOptional(payload.procedureCurrentSituation);
     const subsequentProcedureOpened =
       processOpened === true && procedureType === 'SINDICANCIA'
         ? (payload.subsequentProcedureOpened ?? null)
@@ -2071,14 +2076,23 @@ export class CpcaService {
       startDate: subsequentProcedureStartDate,
       endDate: subsequentProcedureEndDate,
     });
-    if (status === 'CONCLUDED' || status === 'ARCHIVED') {
+    if (
+      requestedStatus === 'ARCHIVED' ||
+      (!isCpcaWorkflow && requestedStatus === 'CONCLUDED')
+    ) {
       throwError('VALIDATION_ERROR', {
         field: 'status',
         reason: 'INITIAL_STATUS_MUST_BE_OPEN',
       });
     }
+    const hasArchiveResult =
+      isCpcaWorkflow && isArchiveProcedureSituation(procedureCurrentSituation);
+    const status = hasArchiveResult ? 'CONCLUDED' : requestedStatus;
+    const archiveReason = hasArchiveResult
+      ? this.cleanOptional(payload.archiveReason)
+      : null;
     this.assertIcaConsistency({
-      status,
+      status: hasArchiveResult ? 'ARCHIVED' : status,
       complaintType: payload.complaintType,
       confidentialityTermSigned: payload.confidentialityTermSigned ?? false,
       preliminaryReportGenerated:
@@ -2094,8 +2108,9 @@ export class CpcaService {
       outsourcedAccused: payload.outsourcedAccused ?? false,
       contractorReferralDate: payload.contractorReferralDate,
       outcomeSummary: payload.outcomeSummary,
-      archiveReason: payload.archiveReason,
+      archiveReason,
       accusedDefenseEnsured: payload.accusedDefenseEnsured ?? false,
+      procedureCurrentSituation,
     });
 
     const victims = resolveComplaintVictims(payload);
@@ -2152,10 +2167,7 @@ export class CpcaService {
         processOpened === false
           ? null
           : this.cleanOptional(payload.administrativeProcedure),
-      procedureCurrentSituation:
-        processOpened === false
-          ? null
-          : this.cleanOptional(payload.procedureCurrentSituation),
+      procedureCurrentSituation,
       retaliationReported: this.cleanOptional(payload.retaliationReported),
       retaliationAgainst: this.cleanOptional(payload.retaliationAgainst),
       evidenceCount: payload.evidenceCount ?? 0,
@@ -2216,7 +2228,7 @@ export class CpcaService {
         payload.victimAccusedSeparationApplied ?? false,
       accusedDefenseEnsured: payload.accusedDefenseEnsured ?? false,
       outcomeSummary: this.cleanOptional(payload.outcomeSummary),
-      archiveReason: null,
+      archiveReason,
       notifierFeedbackSummary: this.cleanOptional(
         payload.notifierFeedbackSummary,
       ),
@@ -2244,7 +2256,7 @@ export class CpcaService {
       contractorFollowUpNotes: this.cleanOptional(
         payload.contractorFollowUpNotes,
       ),
-      archivedAt: null,
+      archivedAt: status === 'CONCLUDED' ? new Date() : null,
     } as const;
 
     await this.assertEvidenceSummaryPrivacy({
@@ -2492,6 +2504,7 @@ export class CpcaService {
       current.status,
       nextStatus,
       nextProcedureCurrentSituation,
+      nextProcessOpened === true,
     );
     const nextComplaintType = payload.complaintType ?? current.complaintType;
     const nextConfidentialityTermSigned =
@@ -5729,7 +5742,8 @@ export class CpcaService {
   private assertStatusTransition(
     currentStatus: string,
     nextStatus: string,
-    nextProcedureCurrentSituation?: string | null,
+    nextProcedureCurrentSituation: string | null | undefined,
+    processOpened: boolean,
   ) {
     if (currentStatus === 'ARCHIVED') currentStatus = 'CONCLUDED';
     if (!nextStatus || currentStatus === nextStatus) return;
@@ -5740,6 +5754,13 @@ export class CpcaService {
     if (
       nextStatus === 'CONCLUDED' &&
       isArchiveProcedureSituation(nextProcedureCurrentSituation)
+    ) {
+      return;
+    }
+    if (
+      processOpened &&
+      (currentStatus === 'RECEIVED' || currentStatus === 'PROTECTION_MEASURES') &&
+      (nextStatus === 'PROCEDURE_DEFINED' || nextStatus === 'INVESTIGATION')
     ) {
       return;
     }

@@ -32,6 +32,75 @@ async function loginWithScenarioActor(
   await loginAs(actor);
 }
 
+test('Presidente complementa a cobertura pendente antes da homologação', async ({
+  page,
+}) => {
+  const scenario = await seedCpcaE2eScenario(
+    `E2ECPCA${Date.now().toString(36).toUpperCase()}`,
+  );
+  const session = await installCpcaApiMocks(page, scenario);
+  await loginWithScenarioActor(
+    page,
+    scenario.currentPresidentActor,
+    session.loginAs,
+  );
+  await page.goto('/cpca-commission');
+  await page.getByRole('tab', { name: 'Cobertura' }).click();
+
+  const selector = page.getByRole('combobox', {
+    name: /^OMs adicionais cobertas por esta comissão/,
+  });
+  const addOm = async (code: string) => {
+    await selector.fill(code);
+    await page.getByRole('option', { name: new RegExp(code) }).click();
+    await page.keyboard.press('Escape');
+  };
+  await addOm(scenario.managedOm.code);
+  await page
+    .getByRole('button', { name: 'Enviar para homologação', exact: true })
+    .click();
+  const update = page.getByRole('button', {
+    name: 'Atualizar solicitação',
+    exact: true,
+  });
+  await expect(update).toBeVisible();
+  const requestId = scenario.state.pendingCoverageRequest?.id;
+  expect(requestId).toBeTruthy();
+
+  await page.reload();
+  await page.getByRole('tab', { name: 'Cobertura' }).click();
+  await expect(page.getByText('1 OMs adicionais na proposta')).toBeVisible();
+  await addOm(scenario.outsiderOm.code);
+  await update.click();
+  await expect(
+    page.getByText(
+      'Solicitação de cobertura atualizada e mantida para homologação.',
+    ),
+  ).toBeVisible();
+  expect(scenario.state.pendingCoverageRequest).toMatchObject({
+    id: requestId,
+    status: 'PENDING',
+  });
+  expect(scenario.state.managedLocalities).toHaveLength(0);
+
+  await loginWithScenarioActor(page, scenario.ti, session.loginAs);
+  await page.goto('/cpca-president-approvals');
+  const coverage = page.locator('tr').filter({ hasText: 'Cobertura de OM' });
+  await expect(coverage).toContainText('2 OM(s) na cobertura proposta');
+  await coverage.getByRole('button', { name: 'Homologar' }).click();
+  await page
+    .getByRole('dialog', { name: 'Homologar solicitação CPCA' })
+    .getByRole('button', { name: 'Homologar' })
+    .click();
+  await expect(
+    page.getByText('Solicitação homologada com sucesso.'),
+  ).toBeVisible();
+  expect(scenario.state.managedLocalities.map((om) => om.id)).toEqual([
+    scenario.managedOm.id,
+    scenario.outsiderOm.id,
+  ]);
+});
+
 test.describe.serial('CPCA workflow', () => {
   let scenario: CpcaE2eScenario;
 

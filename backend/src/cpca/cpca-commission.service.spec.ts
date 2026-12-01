@@ -849,6 +849,7 @@ describe('CpcaCommissionService', () => {
       requestedManagedOmIds: [managedOm.id],
       status: 'PENDING',
       createdAt: new Date('2026-04-19T11:00:00Z'),
+      updatedAt: new Date('2026-04-19T11:00:00Z'),
       requestedByUser: {
         id: 'president-1',
         name: 'Cel Presidente',
@@ -908,6 +909,112 @@ describe('CpcaCommissionService', () => {
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'cpca_commission_coverage_update' }),
     );
+  });
+
+  it('atualiza a mesma proposta de cobertura e exige a versão revisada para homologar', async () => {
+    const prisma = createPrismaMock();
+    const audit = createAuditMock();
+    const service = new CpcaCommissionService(
+      prisma,
+      audit as any,
+      createLdapMock() as any,
+    );
+    const extraOm = { ...managedOm, id: 'om-3', code: 'DTCEA-TESTE' };
+    const createdAt = new Date('2026-12-01T13:30:00Z');
+    const pending = {
+      id: 'coverage-1',
+      status: 'PENDING',
+      omId: om.id,
+      createdAt,
+      updatedAt: createdAt,
+      requestedManagedOmIds: [managedOm.id],
+    };
+    const president = makeUser({
+      id: 'president-1',
+      omId: om.id,
+      roles: ['CPCA'],
+    }) as any;
+    const approver = makeUser({ id: 'approver', roles: ['TI'] }) as any;
+    const originalRevision = 'coverage-1:2026-12-01T13:30:00.000Z';
+
+    prisma.cpcaCommissionPresident.findFirst.mockResolvedValue({
+      id: 'pres-link',
+    });
+    prisma.om.findUnique.mockResolvedValue(om);
+    prisma.om.findMany.mockResolvedValue([managedOm, extraOm]);
+    prisma.cpcaCommissionCoverageRequest.findFirst.mockResolvedValue(pending);
+    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue([]);
+    prisma.cpcaCommissionCoverageRequest.update.mockImplementation(
+      async ({ data }) => ({ ...pending, ...data }),
+    );
+
+    const revised = await service.updateCoverage(
+      {
+        localityId: om.id,
+        managedLocalityIds: [managedOm.id, extraOm.id],
+        coverageRevision: originalRevision,
+      },
+      president,
+    );
+    expect(revised).toMatchObject({
+      mode: 'REQUESTED',
+      revised: true,
+      request: {
+        id: pending.id,
+        status: 'PENDING',
+        requestedManagedLocalities: [managedOm, extraOm],
+      },
+    });
+    expect(prisma.cpcaCommissionCoverageRequest.create).not.toHaveBeenCalled();
+    expect(prisma.cpcaCommissionCoverageOm.deleteMany).not.toHaveBeenCalled();
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'cpca_commission_coverage_request_update',
+        entityId: pending.id,
+      }),
+    );
+
+    const revisedData =
+      prisma.cpcaCommissionCoverageRequest.update.mock.calls[0][0].data;
+    expect(revisedData.requestedManagedOmIds).toEqual([
+      managedOm.id,
+      extraOm.id,
+    ]);
+    const current = { ...pending, ...revisedData };
+    prisma.cpcaCommissionCoverageRequest.findUnique.mockResolvedValue(current);
+    prisma.cpcaCommissionCoverageRequest.findFirst.mockResolvedValue(current);
+    prisma.cpcaCommissionCoverageRequest.update.mockImplementation(
+      async ({ data }) => ({ ...current, ...data }),
+    );
+    await expect(
+      service.approveCoverageRequest(pending.id, approver, originalRevision),
+    ).rejects.toMatchObject({
+      response: { details: { reason: 'CPCA_COVERAGE_REQUEST_CHANGED' } },
+    });
+    await expect(
+      service.updateCoverage(
+        {
+          localityId: om.id,
+          managedLocalityIds: [managedOm.id, extraOm.id],
+          coverageRevision: originalRevision,
+        },
+        president,
+      ),
+    ).rejects.toMatchObject({
+      response: { details: { reason: 'CPCA_COVERAGE_REQUEST_CHANGED' } },
+    });
+    expect(prisma.cpcaCommissionCoverageOm.createMany).not.toHaveBeenCalled();
+    await service.approveCoverageRequest(
+      pending.id,
+      approver,
+      `${pending.id}:${current.updatedAt.toISOString()}`,
+    );
+    expect(prisma.cpcaCommissionCoverageOm.createMany).toHaveBeenCalledWith({
+      data: [managedOm.id, extraOm.id].map((managedOmId) => ({
+        managerOmId: om.id,
+        managedOmId,
+      })),
+    });
   });
 
   it('envia email ao membro quando presidente cadastra novo membro da CPCA', async () => {
@@ -1930,6 +2037,7 @@ describe('CpcaCommissionService', () => {
       id: 'coverage-1',
       omId: om.id,
       status: 'PENDING',
+      updatedAt: new Date('2026-04-22T14:00:00Z'),
     });
     prisma.om.findMany.mockResolvedValue([managedOm]);
     prisma.cpcaCommissionCoverageRequest.update.mockResolvedValue({
@@ -1938,6 +2046,7 @@ describe('CpcaCommissionService', () => {
       requestedManagedOmIds: [managedOm.id],
       status: 'REJECTED',
       createdAt: new Date('2026-04-22T14:00:00Z'),
+      updatedAt: new Date('2026-04-22T15:00:00Z'),
       decidedAt: new Date('2026-04-22T15:00:00Z'),
       decisionNotes: 'Cobertura não aprovada',
       om,
@@ -1955,7 +2064,10 @@ describe('CpcaCommissionService', () => {
 
     await service.rejectCoverageRequest(
       'coverage-1',
-      { notes: 'Cobertura não aprovada' },
+      {
+        notes: 'Cobertura não aprovada',
+        coverageRevision: 'coverage-1:2026-04-22T14:00:00.000Z',
+      },
       makeUser({ id: 'approver', roles: ['COMGEP'] }) as any,
     );
 

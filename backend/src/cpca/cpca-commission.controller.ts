@@ -154,6 +154,7 @@ export class CpcaCommissionController {
       {
         localityId: dto.localityId,
         managedLocalityIds: dto.managedLocalityIds ?? [],
+        coverageRevision: dto.coverageRevision,
       },
       user,
     );
@@ -281,12 +282,7 @@ export class CpcaCommissionController {
     @Body() dto: ApproveCpcaPresidentRequestDto,
     @CurrentUser() user: RbacUser,
   ) {
-    return this.cpcaCommission.approveApprovalRequest(
-      type,
-      id,
-      { proceedWithExistingPresident: dto.proceedWithExistingPresident },
-      user,
-    );
+    return this.cpcaCommission.approveApprovalRequest(type, id, dto, user);
   }
 
   @Post('approval-requests/:type/:id/reject')
@@ -298,11 +294,6 @@ export class CpcaCommissionController {
     @Body() dto: RejectCpcaPresidentRequestDto,
     @CurrentUser() user: RbacUser,
   ) {
-    return this.cpcaCommission.rejectApprovalRequest(
-      type,
-      id,
-      { notes: dto.notes },
-      user,
-    );
+    return this.cpcaCommission.rejectApprovalRequest(type, id, dto, user);
   }
 }

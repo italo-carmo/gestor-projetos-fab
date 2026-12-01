@@ -5,4 +5,9 @@ export class RejectCpcaPresidentRequestDto {
   @IsString()
   @MaxLength(320)
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  coverageRevision?: string;
 }

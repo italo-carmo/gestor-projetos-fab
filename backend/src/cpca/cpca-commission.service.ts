@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import {
+  CpcaCommissionCoverageRequest,
   CpcaCommissionPresidentAssignmentSource,
   CpcaPresidentRequestStatus,
   Prisma,
@@ -674,6 +675,7 @@ export class CpcaCommissionService {
     payload: {
       localityId: string;
       managedLocalityIds: string[];
+      coverageRevision?: string;
     },
     user: RbacUser | undefined,
   ) {
@@ -781,38 +783,57 @@ export class CpcaCommissionService {
     }
 
     if (!isApprover) {
-      const pendingRequest =
-        await this.prisma.cpcaCommissionCoverageRequest.findFirst({
-          where: {
-            omId: localityId,
-            status: 'PENDING',
-          },
-          select: { id: true },
-        });
-      if (pendingRequest) {
-        throwError('VALIDATION_ERROR', {
-          reason: 'CPCA_COVERAGE_REQUEST_ALREADY_PENDING',
-        });
-      }
+      const { request, revised } = await this.withCoverageRequestTransaction(
+        async (tx) => {
+          const requests = tx.cpcaCommissionCoverageRequest;
+          const pending = await requests.findFirst({
+            where: { omId: localityId, status: 'PENDING' },
+            orderBy: { createdAt: 'desc' },
+          });
+          const include = {
+            requestedByUser: { select: { id: true, name: true, email: true } },
+          } as const;
+          const data = {
+            requestedByUserId: actorUserId,
+            requestedManagedOmIds: managedLocalityIds,
+          };
 
-      const request = await this.prisma.cpcaCommissionCoverageRequest.create({
-        data: {
-          omId: localityId,
-          requestedByUserId: actorUserId,
-          requestedManagedOmIds: managedLocalityIds,
+          if (pending && !payload.coverageRevision) {
+            throwError('VALIDATION_ERROR', {
+              reason: 'CPCA_COVERAGE_REQUEST_ALREADY_PENDING',
+            });
+          }
+          this.assertCoverageRevision(pending, payload.coverageRevision);
+
+          if (pending) {
+            const request = await requests.update({
+              where: { id: pending.id },
+              data: {
+                ...data,
+                updatedAt: new Date(
+                  Math.max(Date.now(), pending.updatedAt.getTime() + 1),
+                ),
+              },
+              include,
+            });
+            return { request, revised: true };
+          }
+
+          const request = await requests.create({
+            data: { ...data, omId: localityId },
+            include,
+          });
+          return { request, revised: false };
         },
-        include: {
-          requestedByUser: {
-            select: { id: true, name: true, email: true },
-          },
-        },
-      });
+      );
 
       await this.audit.log({
         userId: actorUserId,
         localityId: null,
         resource: 'cpca_cases',
-        action: 'cpca_commission_coverage_request_create',
+        action: revised
+          ? 'cpca_commission_coverage_request_update'
+          : 'cpca_commission_coverage_request_create',
         entityId: request.id,
         diffJson: {
           omId: localityId,
@@ -822,13 +843,13 @@ export class CpcaCommissionService {
 
       return {
         mode: 'REQUESTED',
+        revised,
         request: await this.serializeCoverageRequest(request),
       };
     }
 
-    const nextManagedLocalities = await this.applyCoverageAssignment(
-      localityId,
-      managedLocalityIds,
+    const nextManagedLocalities = await this.prisma.$transaction((tx) =>
+      this.applyCoverageAssignment(localityId, managedLocalityIds, tx),
     );
 
     await this.audit.log({
@@ -1393,7 +1414,10 @@ export class CpcaCommissionService {
   async approveApprovalRequest(
     requestTypeRaw: string,
     requestId: string,
-    payload: { proceedWithExistingPresident?: boolean },
+    payload: {
+      proceedWithExistingPresident?: boolean;
+      coverageRevision?: string;
+    },
     user: RbacUser | undefined,
   ) {
     const requestType = this.normalizeApprovalRequestType(requestTypeRaw);
@@ -1403,13 +1427,17 @@ export class CpcaCommissionService {
     if (requestType === 'PRESIDENT_NOMINATION') {
       return this.approvePresidentNominationRequest(requestId, payload, user);
     }
-    return this.approveCoverageRequest(requestId, user);
+    return this.approveCoverageRequest(
+      requestId,
+      user,
+      payload.coverageRevision,
+    );
   }
 
   async rejectApprovalRequest(
     requestTypeRaw: string,
     requestId: string,
-    payload: { notes?: string },
+    payload: { notes?: string; coverageRevision?: string },
     user: RbacUser | undefined,
   ) {
     const requestType = this.normalizeApprovalRequestType(requestTypeRaw);
@@ -1576,56 +1604,44 @@ export class CpcaCommissionService {
     return { request: this.serializePresidentNominationRequest(rejected) };
   }
 
-  async approveCoverageRequest(requestId: string, user: RbacUser | undefined) {
+  async approveCoverageRequest(
+    requestId: string,
+    user: RbacUser | undefined,
+    coverageRevision?: string,
+  ) {
     this.assertApproverUser(user);
     const actorUserId = this.requireUserId(user);
 
-    const request = await this.prisma.cpcaCommissionCoverageRequest.findUnique({
-      where: { id: requestId },
-      include: {
-        om: { select: { id: true, code: true, name: true, hasCpca: true } },
-        requestedByUser: {
-          select: { id: true, name: true, email: true },
-        },
-      },
-    });
-    if (!request) {
-      throwError('NOT_FOUND');
-    }
-    if (request.status !== 'PENDING') {
-      throwError('VALIDATION_ERROR', {
-        reason: 'CPCA_PRESIDENT_REQUEST_ALREADY_PROCESSED',
+    const { approved, managedLocalities, requestOmId } =
+      await this.withCoverageRequestTransaction(async (tx) => {
+        const requests = tx.cpcaCommissionCoverageRequest;
+        const request = await requests.findUnique({ where: { id: requestId } });
+        this.assertPendingCoverageRequest(request, coverageRevision);
+        const requestOmId = this.requireCommissionOmId(
+          request.omId,
+          'CPCA_PRESIDENT_REQUEST_OM_REMOVED',
+        );
+        const approved = await requests.update({
+          where: { id: request.id },
+          data: {
+            status: 'APPROVED',
+            decidedByUserId: actorUserId,
+            decidedAt: new Date(),
+            decisionNotes: null,
+          },
+          include: {
+            om: { select: { id: true, code: true, name: true } },
+            requestedByUser: { select: { id: true, name: true, email: true } },
+            decidedByUser: { select: { id: true, name: true, email: true } },
+          },
+        });
+        const managedLocalities = await this.applyCoverageAssignment(
+          requestOmId,
+          approved.requestedManagedOmIds,
+          tx,
+        );
+        return { approved, managedLocalities, requestOmId };
       });
-    }
-
-    const requestOmId = this.requireCommissionOmId(
-      request.omId,
-      'CPCA_PRESIDENT_REQUEST_OM_REMOVED',
-    );
-
-    const managedLocalities = await this.applyCoverageAssignment(
-      requestOmId,
-      request.requestedManagedOmIds,
-    );
-
-    const approved = await this.prisma.cpcaCommissionCoverageRequest.update({
-      where: { id: request.id },
-      data: {
-        status: 'APPROVED',
-        decidedByUserId: actorUserId,
-        decidedAt: new Date(),
-        decisionNotes: null,
-      },
-      include: {
-        om: { select: { id: true, code: true, name: true } },
-        requestedByUser: {
-          select: { id: true, name: true, email: true },
-        },
-        decidedByUser: {
-          select: { id: true, name: true, email: true },
-        },
-      },
-    });
 
     await this.audit.log({
       userId: actorUserId,
@@ -1635,7 +1651,7 @@ export class CpcaCommissionService {
       entityId: approved.id,
       diffJson: {
         omId: requestOmId,
-        managedLocalityIds: request.requestedManagedOmIds,
+        managedLocalityIds: approved.requestedManagedOmIds,
       },
     });
     await this.notifyCoverageDecisionByEmail(approved, managedLocalities);
@@ -1648,44 +1664,32 @@ export class CpcaCommissionService {
 
   async rejectCoverageRequest(
     requestId: string,
-    payload: { notes?: string },
+    payload: { notes?: string; coverageRevision?: string },
     user: RbacUser | undefined,
   ) {
     this.assertApproverUser(user);
     const actorUserId = this.requireUserId(user);
 
-    const request = await this.prisma.cpcaCommissionCoverageRequest.findUnique({
-      where: { id: requestId },
-      select: { id: true, omId: true, status: true },
-    });
-    if (!request) {
-      throwError('NOT_FOUND');
-    }
-    if (request.status !== 'PENDING') {
-      throwError('VALIDATION_ERROR', {
-        reason: 'CPCA_PRESIDENT_REQUEST_ALREADY_PROCESSED',
+    const rejected = await this.withCoverageRequestTransaction(async (tx) => {
+      const requests = tx.cpcaCommissionCoverageRequest;
+      const request = await requests.findUnique({ where: { id: requestId } });
+      this.assertPendingCoverageRequest(request, payload.coverageRevision);
+      return requests.update({
+        where: { id: request.id },
+        data: {
+          status: 'REJECTED',
+          decidedByUserId: actorUserId,
+          decidedAt: new Date(),
+          decisionNotes: this.cleanOptionalText(payload.notes, {
+            maxLength: 320,
+          }),
+        },
+        include: {
+          om: { select: { id: true, code: true, name: true } },
+          requestedByUser: { select: { id: true, name: true, email: true } },
+          decidedByUser: { select: { id: true, name: true, email: true } },
+        },
       });
-    }
-
-    const rejected = await this.prisma.cpcaCommissionCoverageRequest.update({
-      where: { id: request.id },
-      data: {
-        status: 'REJECTED',
-        decidedByUserId: actorUserId,
-        decidedAt: new Date(),
-        decisionNotes: this.cleanOptionalText(payload.notes, {
-          maxLength: 320,
-        }),
-      },
-      include: {
-        om: { select: { id: true, code: true, name: true } },
-        requestedByUser: {
-          select: { id: true, name: true, email: true },
-        },
-        decidedByUser: {
-          select: { id: true, name: true, email: true },
-        },
-      },
     });
 
     await this.audit.log({
@@ -1702,6 +1706,54 @@ export class CpcaCommissionService {
     await this.notifyCoverageDecisionByEmail(rejected);
 
     return { request: await this.serializeCoverageRequest(rejected) };
+  }
+
+  private async withCoverageRequestTransaction<T>(
+    run: (tx: Prisma.TransactionClient) => Promise<T>,
+  ) {
+    try {
+      return await this.prisma.$transaction(run, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      ) {
+        throwError('VALIDATION_ERROR', {
+          reason: 'CPCA_COVERAGE_REQUEST_CHANGED',
+        });
+      }
+      throw error;
+    }
+  }
+
+  private coverageRevision(request: { id: string; updatedAt: Date }) {
+    return `${request.id}:${request.updatedAt.toISOString()}`;
+  }
+
+  private assertCoverageRevision(
+    request: CpcaCommissionCoverageRequest | null,
+    revision?: string,
+  ) {
+    if ((request ? this.coverageRevision(request) : undefined) !== revision) {
+      throwError('VALIDATION_ERROR', {
+        reason: 'CPCA_COVERAGE_REQUEST_CHANGED',
+      });
+    }
+  }
+
+  private assertPendingCoverageRequest(
+    request: CpcaCommissionCoverageRequest | null,
+    revision?: string,
+  ): asserts request is CpcaCommissionCoverageRequest {
+    if (!request) throwError('NOT_FOUND');
+    if (request.status !== 'PENDING') {
+      throwError('VALIDATION_ERROR', {
+        reason: 'CPCA_PRESIDENT_REQUEST_ALREADY_PROCESSED',
+      });
+    }
+    this.assertCoverageRevision(request, revision);
   }
 
   async addMember(
@@ -2225,8 +2277,11 @@ export class CpcaCommissionService {
     }
   }
 
-  private async listManagedLocalities(localityId: string) {
-    const items = await this.prisma.cpcaCommissionCoverageOm.findMany({
+  private async listManagedLocalities(
+    localityId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    const items = await db.cpcaCommissionCoverageOm.findMany({
       where: { managerOmId: localityId },
       select: {
         managedOm: {
@@ -2744,6 +2799,8 @@ export class CpcaCommissionService {
         return 'Checklist atualizado';
       case 'cpca_commission_coverage_request_create':
         return 'Solicitação de cobertura criada';
+      case 'cpca_commission_coverage_request_update':
+        return 'Solicitação de cobertura atualizada';
       case 'cpca_commission_coverage_request_approve':
         return 'Solicitação de cobertura homologada';
       case 'cpca_commission_coverage_request_reject':
@@ -2806,6 +2863,7 @@ export class CpcaCommissionService {
       case 'cpca_commission_checklist_update':
         return `Checklist atualizado: ${completedCount} concluídos e ${pendingCount} pendentes.`;
       case 'cpca_commission_coverage_request_create':
+      case 'cpca_commission_coverage_request_update':
         return `Cobertura proposta para ${managedLocalityIds.length} OM(s).`;
       case 'cpca_commission_coverage_request_approve':
       case 'cpca_commission_coverage_update':
@@ -2823,6 +2881,7 @@ export class CpcaCommissionService {
     requestedManagedOmIds: string[];
     status: CpcaPresidentRequestStatus;
     createdAt: Date;
+    updatedAt: Date;
     decidedAt?: Date | null;
     decisionNotes?: string | null;
     om?: { id: string; code: string; name: string } | null;
@@ -2847,6 +2906,7 @@ export class CpcaCommissionService {
     return {
       id: request.id,
       type: 'COVERAGE' as const,
+      coverageRevision: this.coverageRevision(request),
       status: request.status,
       createdAt: request.createdAt.toISOString(),
       decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
@@ -3570,6 +3630,7 @@ export class CpcaCommissionService {
     id: string;
     status: CpcaPresidentRequestStatus;
     createdAt: Date;
+    updatedAt: Date;
     decidedAt?: Date | null;
     decisionNotes?: string | null;
     om: { id: string; code: string; name: string } | null;
@@ -3603,8 +3664,9 @@ export class CpcaCommissionService {
   private async applyCoverageAssignment(
     localityId: string,
     managedLocalityIdsRaw: string[],
+    db: Prisma.TransactionClient,
   ) {
-    const locality = await this.prisma.om.findUnique({
+    const locality = await db.om.findUnique({
       where: { id: localityId },
       select: {
         id: true,
@@ -3633,7 +3695,7 @@ export class CpcaCommissionService {
     }
 
     const managedLocalities = managedLocalityIds.length
-      ? await this.prisma.om.findMany({
+      ? await db.om.findMany({
           where: {
             id: { in: managedLocalityIds },
           },
@@ -3666,7 +3728,7 @@ export class CpcaCommissionService {
     }
 
     const conflictingCoverage = managedLocalityIds.length
-      ? await this.prisma.cpcaCommissionCoverageOm.findMany({
+      ? await db.cpcaCommissionCoverageOm.findMany({
           where: {
             managedOmId: { in: managedLocalityIds },
             managerOmId: { not: localityId },
@@ -3695,21 +3757,19 @@ export class CpcaCommissionService {
       });
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.cpcaCommissionCoverageOm.deleteMany({
-        where: { managerOmId: localityId },
-      });
-      if (managedLocalityIds.length > 0) {
-        await tx.cpcaCommissionCoverageOm.createMany({
-          data: managedLocalityIds.map((managedLocalityId) => ({
-            managerOmId: localityId,
-            managedOmId: managedLocalityId,
-          })),
-        });
-      }
+    await db.cpcaCommissionCoverageOm.deleteMany({
+      where: { managerOmId: localityId },
     });
+    if (managedLocalityIds.length > 0) {
+      await db.cpcaCommissionCoverageOm.createMany({
+        data: managedLocalityIds.map((managedLocalityId) => ({
+          managerOmId: localityId,
+          managedOmId: managedLocalityId,
+        })),
+      });
+    }
 
-    return this.listManagedLocalities(localityId);
+    return this.listManagedLocalities(localityId, db);
   }
 
   private normalizeIdentifier(value: string) {

@@ -604,45 +604,126 @@ describe('CpcaService case mutations', () => {
     });
   });
 
-  it('rejeita criação com status terminal inicial', async () => {
-    const prisma = createPrismaMock();
-    const audit = createAuditMock();
-    const service = new CpcaService(prisma, audit as any);
+  it.each([
+    { context: CPCA_WORKFLOW_CONTEXT, status: 'ARCHIVED' },
+    { context: SMIF_WORKFLOW_CONTEXT, status: 'CONCLUDED' },
+  ] as const)(
+    'bloqueia $status na criação de $context.workflowScope',
+    async ({ context, status }) => {
+      const prisma = createPrismaMock();
+      const audit = createAuditMock();
+      const service = new CpcaService(prisma, audit as any);
 
-    prisma.om.findUnique.mockResolvedValue({
-      id: 'om-1',
-      code: 'BACG',
-    });
+      prisma.om.findUnique.mockResolvedValue({
+        id: 'om-1',
+        code: 'BACG',
+      });
 
-    jest
-      .spyOn(service as any, 'getScopeConstraints')
-      .mockReturnValue({ localityId: 'om-1' });
-    jest
-      .spyOn(service as any, 'resolveTargetLocalityId')
-      .mockResolvedValue('om-1');
-    jest
-      .spyOn(service as any, 'resolveCpcaManagerLocalityCode')
-      .mockResolvedValue('BACG');
-    jest.spyOn(service as any, 'requireUserId').mockReturnValue('user-1');
+      jest
+        .spyOn(service as any, 'getScopeConstraints')
+        .mockReturnValue({ localityId: 'om-1' });
+      jest
+        .spyOn(service as any, 'resolveTargetLocalityId')
+        .mockResolvedValue('om-1');
+      jest
+        .spyOn(service as any, 'resolveCpcaManagerLocalityCode')
+        .mockResolvedValue('BACG');
+      jest.spyOn(service as any, 'requireUserId').mockReturnValue('user-1');
 
-    await expectReason(
-      service.create(
-        {
-          complaintType: 'MORAL',
-          aggressorRank: '1S',
-          aggressorGender: 'MASCULINO',
-          victimRank: '2S',
-          victimGender: 'FEMININO',
-          status: 'ARCHIVED',
-        } as any,
-        makeUser() as any,
-      ),
-      'INITIAL_STATUS_MUST_BE_OPEN',
-    );
+      await expectReason(
+        service.create(
+          {
+            complaintType: 'MORAL',
+            aggressorRank: '1S',
+            aggressorGender: 'MASCULINO',
+            victimRank: '2S',
+            victimGender: 'FEMININO',
+            status,
+          } as any,
+          makeUser() as any,
+          context,
+        ),
+        'INITIAL_STATUS_MUST_BE_OPEN',
+      );
 
-    expect(prisma.cpcComplaintCase.create).not.toHaveBeenCalled();
-    expect(prisma.cpcComplaintStatusHistory.create).not.toHaveBeenCalled();
-  });
+      expect(prisma.cpcComplaintCase.create).not.toHaveBeenCalled();
+      expect(prisma.cpcComplaintStatusHistory.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      closure: {
+        outcomeSummary: 'Apuração finalizada e resultado comunicado.',
+        accusedDefenseEnsured: true,
+      },
+      incomplete: { outcomeSummary: undefined },
+      reason: 'OUTCOME_SUMMARY_REQUIRED_FOR_CLOSURE',
+    },
+    {
+      closure: {
+        outcomeSummary: 'Apuração finalizada e resultado comunicado.',
+        accusedDefenseEnsured: true,
+      },
+      incomplete: { accusedDefenseEnsured: false },
+      reason: 'DEFENSE_CONFIRMATION_REQUIRED_FOR_CLOSURE',
+    },
+    {
+      closure: {
+        procedureCurrentSituation: 'ARQUIVADO_PELA_JUSTICA',
+        archiveReason: 'Arquivamento determinado por decisão judicial.',
+      },
+      incomplete: { archiveReason: undefined },
+      reason: 'ARCHIVE_REASON_REQUIRED_FOR_ARCHIVE',
+    },
+  ] as const)(
+    'aceita o primeiro salvamento CPCA como concluído após validar $reason',
+    async ({ closure, incomplete, reason }) => {
+      const prisma = createPrismaMock();
+      const service = new CpcaService(prisma, createAuditMock() as any);
+      prisma.om.findUnique.mockResolvedValue({ id: 'om-1', code: 'BACG' });
+      prisma.cpcComplaintCase.create.mockImplementation(async ({ data }: any) =>
+        makePersistedComplaintFromCreate(data),
+      );
+      jest
+        .spyOn(service as any, 'generateCaseNumber')
+        .mockResolvedValue('CPCA-2026-BACG-00001');
+      const payload = {
+        omId: 'om-1',
+        complaintType: 'MORAL',
+        aggressorRank: '1S',
+        aggressorGender: 'MASCULINO',
+        victimRank: '2S',
+        victimGender: 'FEMININO',
+        status: 'CONCLUDED',
+        processOpened: true,
+        procedureType: 'IPM',
+        procedureStartDate: '2026-11-10',
+        ...closure,
+      } as const;
+
+      await expectReason(
+        service.create({ ...payload, ...incomplete }, makeUser() as any),
+        reason,
+      );
+      expect(prisma.cpcComplaintCase.create).not.toHaveBeenCalled();
+
+      const result = await service.create(payload, makeUser() as any);
+      expect(result).toMatchObject({
+        status: 'CONCLUDED',
+        archivedAt: expect.any(Date),
+      });
+      expect(prisma.cpcComplaintCase.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining(closure) }),
+      );
+      expect(prisma.cpcComplaintStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          fromStatus: null,
+          toStatus: 'CONCLUDED',
+        }),
+      });
+    },
+  );
 
   it('refaz a geração do número do caso quando ocorre conflito de caseNumber', async () => {
     const prisma = createPrismaMock();
@@ -1404,6 +1485,78 @@ describe('CpcaService case mutations', () => {
       'ARCHIVE_REASON_REQUIRED_FOR_ARCHIVE',
     );
 
+    expect(prisma.cpcComplaintCase.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['RECEIVED', 'PROCEDURE_DEFINED'],
+    ['RECEIVED', 'INVESTIGATION'],
+    ['PROTECTION_MEASURES', 'PROCEDURE_DEFINED'],
+    ['PROTECTION_MEASURES', 'INVESTIGATION'],
+  ] as const)(
+    'salva o avanço de %s para %s ao registrar a abertura do procedimento',
+    async (fromStatus, status) => {
+      const prisma = createPrismaMock();
+      const service = new CpcaService(prisma, createAuditMock() as any);
+
+      prisma.cpcComplaintCase.findUnique.mockResolvedValue(
+        makeCurrentComplaint({ status: fromStatus }),
+      );
+      prisma.cpcComplaintCase.update.mockImplementation(async ({ data }: any) =>
+        makePersistedComplaintFromUpdate(data),
+      );
+      jest
+        .spyOn(service as any, 'assertCaseAccess')
+        .mockResolvedValue(undefined);
+
+      const result = await service.update(
+        'case-1',
+        {
+          status,
+          processOpened: true,
+          procedureType: 'IPM',
+          procedureStartDate: '2026-12-01',
+        },
+        makeUser() as any,
+      );
+
+      expect(result).toMatchObject({
+        status,
+        processOpened: true,
+        procedureType: 'IPM',
+      });
+      expect(prisma.cpcComplaintStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          fromStatus,
+          toStatus: status,
+          fromProcedure: 'NOT_DEFINED',
+          toProcedure: 'IPM',
+        }),
+      });
+    },
+  );
+
+  it('mantém a transição do acolhimento para apuração condicionada à abertura do procedimento', async () => {
+    const prisma = createPrismaMock();
+    const service = new CpcaService(prisma, createAuditMock() as any);
+
+    prisma.cpcComplaintCase.findUnique.mockResolvedValue(
+      makeCurrentComplaint({ status: 'PROTECTION_MEASURES' }),
+    );
+    jest.spyOn(service as any, 'assertCaseAccess').mockResolvedValue(undefined);
+
+    await expectReason(
+      service.update('case-1', { status: 'INVESTIGATION' }, makeUser() as any),
+      'INVALID_STATUS_TRANSITION',
+    );
+    await expectReason(
+      service.update(
+        'case-1',
+        { status: 'INVESTIGATION', processOpened: true, procedureType: 'IPM' },
+        makeUser() as any,
+      ),
+      'PROCESS_OPENED_REQUIRES_START_DATE',
+    );
     expect(prisma.cpcComplaintCase.update).not.toHaveBeenCalled();
   });
 

@@ -130,6 +130,7 @@ type CoverageRequestItem = {
   id: string;
   status: string;
   createdAt: string;
+  coverageRevision?: string;
   requestedByUser?: {
     id: string;
     name: string;
@@ -381,13 +382,17 @@ export function CpcaCommissionPage() {
     | { id: string; code: string; name: string }
     | null
     | undefined;
-  const managedLocalities = (
-    (overviewQuery.data?.managedLocalities ?? []) as OmsCatalogItem[]
-  ).sort((a, b) =>
-    formatOmLabel(a.code, a.name).localeCompare(
-      formatOmLabel(b.code, b.name),
-      "pt-BR",
-    ),
+  const managedLocalities = useMemo(
+    () =>
+      [
+        ...((overviewQuery.data?.managedLocalities ?? []) as OmsCatalogItem[]),
+      ].sort((a, b) =>
+        formatOmLabel(a.code, a.name).localeCompare(
+          formatOmLabel(b.code, b.name),
+          "pt-BR",
+        ),
+      ),
+    [overviewQuery.data?.managedLocalities],
   );
   const availableManagedLocalities = (
     (overviewQuery.data?.availableManagedLocalities ?? []) as OmsCatalogItem[]
@@ -402,6 +407,11 @@ export function CpcaCommissionPage() {
       | CoverageRequestItem
       | null
       | undefined) ?? null;
+  const editingPendingCoverage =
+    managesCoverageByApproval && Boolean(pendingCoverageRequest);
+  const coverageDraftSource = editingPendingCoverage
+    ? pendingCoverageRequest?.requestedManagedLocalities
+    : managedLocalities;
   const pendingPresidentNominationRequest =
     (overviewQuery.data?.pendingPresidentNominationRequest as
       | NominationRequestItem
@@ -438,8 +448,8 @@ export function CpcaCommissionPage() {
   }, [activeTab, canManagePresidentFlow]);
 
   useEffect(() => {
-    setManagedLocalityIds(managedLocalities.map((item) => item.id));
-  }, [locality?.id, managedLocalities]);
+    setManagedLocalityIds((coverageDraftSource ?? []).map((item) => item.id));
+  }, [locality?.id, coverageDraftSource]);
 
   useEffect(() => {
     if (!checklistLocalityId) return;
@@ -475,7 +485,7 @@ export function CpcaCommissionPage() {
     selectedLocalityCode,
     selectedLocalityName,
   );
-  const coveredOmCount = managedLocalityIds.length + 1;
+  const coveredOmCount = managedLocalities.length + 1;
   const checklistDirty = useMemo(() => {
     const persistedChanged = !areCpcaChecklistDraftsEqual(
       checklistDraft,
@@ -576,19 +586,30 @@ export function CpcaCommissionPage() {
       const response = await updateCoverageMutation.mutateAsync({
         localityId,
         managedLocalityIds,
+        coverageRevision: editingPendingCoverage
+          ? pendingCoverageRequest?.coverageRevision
+          : undefined,
       });
       toast.push({
         message:
           response?.mode === "REQUESTED"
-            ? "Solicitação de cobertura enviada para homologação."
+            ? response.revised
+              ? "Solicitação de cobertura atualizada e mantida para homologação."
+              : "Solicitação de cobertura enviada para homologação."
             : "Cobertura CPCA atualizada com sucesso.",
         severity: "success",
       });
     } catch (error) {
+      const parsedError = parseApiError(error);
+      if (
+        parsedError.details?.reason === "CPCA_COVERAGE_REQUEST_CHANGED" ||
+        parsedError.details?.reason === "CPCA_COVERAGE_REQUEST_ALREADY_PENDING"
+      ) {
+        void overviewQuery.refetch();
+      }
       toast.push({
         message:
-          parseApiError(error).message ??
-          "Erro ao atualizar a cobertura da comissão.",
+          parsedError.message ?? "Erro ao atualizar a cobertura da comissão.",
         severity: "error",
       });
     }
@@ -2313,6 +2334,9 @@ export function CpcaCommissionPage() {
                       {pendingCoverageRequest.requestedByUser?.name
                         ? ` Responsável: ${pendingCoverageRequest.requestedByUser.name}.`
                         : ""}
+                      {editingPendingCoverage
+                        ? " Você pode atualizar a lista enquanto aguarda a homologação."
+                        : ""}
                     </Alert>
                   ) : null}
 
@@ -2339,9 +2363,7 @@ export function CpcaCommissionPage() {
                       />
                     )}
                     disabled={
-                      !canManageCoverage ||
-                      updateCoverageMutation.isPending ||
-                      (!canAssignPresident && Boolean(pendingCoverageRequest))
+                      !canManageCoverage || updateCoverageMutation.isPending
                     }
                   />
 
@@ -2359,23 +2381,25 @@ export function CpcaCommissionPage() {
                     <Chip
                       size="small"
                       variant="outlined"
-                      label={`${managedLocalityIds.length} OMs adicionais vinculadas`}
+                      label={
+                        editingPendingCoverage
+                          ? `${managedLocalityIds.length} OMs adicionais na proposta`
+                          : `${managedLocalities.length} OMs adicionais vinculadas`
+                      }
                     />
                     {canManageCoverage ? (
                       <Button
                         variant="contained"
                         onClick={handleSaveCoverage}
-                        disabled={
-                          updateCoverageMutation.isPending ||
-                          (!canAssignPresident &&
-                            Boolean(pendingCoverageRequest))
-                        }
+                        disabled={updateCoverageMutation.isPending}
                         sx={{ minWidth: { md: 220 } }}
                       >
                         {updateCoverageMutation.isPending
                           ? "Enviando..."
                           : canAssignPresident
                             ? "Salvar cobertura"
+                            : editingPendingCoverage
+                              ? "Atualizar solicitação"
                             : "Enviar para homologação"}
                       </Button>
                     ) : null}

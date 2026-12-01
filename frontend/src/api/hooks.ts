@@ -4184,6 +4184,7 @@ export function useUpdateCpcaCommissionCoverage() {
     mutationFn: async (payload: {
       localityId: string;
       managedLocalityIds: string[];
+      coverageRevision?: string;
     }) => (await api.put("/cpca-commission/coverage", payload)).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["cpcaCommission"] });
@@ -4252,11 +4253,15 @@ export function useApproveCpcaPresidentRequest() {
       type: string;
       id: string;
       proceedWithExistingPresident?: boolean;
+      coverageRevision?: string;
     }) =>
       (
         await api.post(
           `/cpca-commission/approval-requests/${args.type}/${args.id}/approve`,
-          { proceedWithExistingPresident: args.proceedWithExistingPresident },
+          {
+            proceedWithExistingPresident: args.proceedWithExistingPresident,
+            coverageRevision: args.coverageRevision,
+          },
         )
       ).data,
     onSuccess: () => {
@@ -4276,11 +4281,16 @@ export function useApproveCpcaPresidentRequest() {
 export function useRejectCpcaPresidentRequest() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (args: { type: string; id: string; notes?: string }) =>
+    mutationFn: async (args: {
+      type: string;
+      id: string;
+      notes?: string;
+      coverageRevision?: string;
+    }) =>
       (
         await api.post(
           `/cpca-commission/approval-requests/${args.type}/${args.id}/reject`,
-          { notes: args.notes },
+          { notes: args.notes, coverageRevision: args.coverageRevision },
         )
       ).data,
     onSuccess: () => {

@@ -121,10 +121,10 @@ node scripts/generate-client.ts full
 
 ## Deploy (ambientes oficiais)
 Regra fixa de ambientes:
-- **Desenvolvimento:** `172.16.31.177`
-- **Produção:** `172.16.31.178`
+- **Desenvolvimento:** `172.16.31.178`
+- **Produção:** `172.16.31.177`
 
-Antes de qualquer deploy, confirme explicitamente o ambiente solicitado. Nunca use o servidor de produção (`172.16.31.178`) para um deploy de desenvolvimento.
+Antes de qualquer deploy, confirme explicitamente o ambiente solicitado. Nunca use o servidor de produção (`172.16.31.177`) para um deploy de desenvolvimento.
 
 Os servidores atuais não usam o fluxo Docker deste repositório.
 
@@ -151,10 +151,10 @@ psql -h localhost -U postgres smif_gestao < backup.sql
 
 ## Procedimentos de atualização
 Para os servidores oficiais, use sempre os documentos de deploy sem Docker:
-- Desenvolvimento: [`DEPLOY_DESENVOLVIMENTO.md`](./DEPLOY_DESENVOLVIMENTO.md) (`172.16.31.177`)
-- Produção: [`DEPLOY_PRODUCAO.md`](./DEPLOY_PRODUCAO.md) (`172.16.31.178`)
+- Desenvolvimento: [`DEPLOY_DESENVOLVIMENTO.md`](./DEPLOY_DESENVOLVIMENTO.md) (`172.16.31.178`)
+- Produção: [`DEPLOY_PRODUCAO.md`](./DEPLOY_PRODUCAO.md) (`172.16.31.177`)
 
-O fluxo Docker é legado/local e não deve ser usado para publicar nos servidores `172.16.31.177` ou `172.16.31.178`.
+O fluxo Docker é legado/local e não deve ser usado para publicar nos servidores `172.16.31.178` ou `172.16.31.177`.
 
 ## Manual rápido
 - TI: Admin RBAC, usuários, localidades, especialidades, auditoria.

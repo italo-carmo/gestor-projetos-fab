@@ -80,12 +80,24 @@ async function setup(page: Page, scope = "CPCA") {
           { status: "CONCLUDED", count: 2 },
         ],
       };
-    else if (/\/(cpca-cases|smif-complaints)$/.test(path))
-      body = {
-        items: rows.filter((row) => !filter || statusOf(row) === filter),
-        total: rows.filter((row) => !filter || statusOf(row) === filter).length,
-      };
-    else {
+    else if (/\/(cpca-cases|smif-complaints)$/.test(path)) {
+      if (request.method() === "POST") {
+        const payload = request.postDataJSON();
+        writes.push(payload);
+        const created = {
+          ...report("NOVO", payload.status),
+          ...payload,
+          workflowScope: scope,
+        };
+        rows.push(created);
+        body = created;
+      } else {
+        const filteredRows = rows.filter(
+          (row) => !filter || statusOf(row) === filter,
+        );
+        body = { items: filteredRows, total: filteredRows.length };
+      }
+    } else {
       const row = rows.find((item) => path.endsWith(`/${item.id}`));
       if (row) {
         if (request.method() === "PUT") {
@@ -347,6 +359,104 @@ for (const scope of ["CPCA", "SMIF"]) {
     );
   });
 }
+
+test("CPCA permite concluir a sindicância e o procedimento posterior antes do primeiro salvamento", async ({
+  page,
+}) => {
+  const { writes } = await setup(page);
+  await page.goto("/cpca-cases");
+  await page
+    .getByRole("button", { name: "Nova notificação", exact: true })
+    .click();
+  const drawer = page.locator(".MuiDrawer-paperAnchorRight");
+  const select = async (name: string | RegExp, option: string | RegExp) => {
+    await drawer.getByRole("combobox", { name }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+
+  await select("OM", /Organização/);
+  await select("Natureza do Relato", "Assédio Moral");
+  await select(/^Posto\/grad\. acusado/, "CAPITAO");
+  await drawer
+    .getByRole("region", { name: "Vítima 1", exact: true })
+    .getByRole("combobox", { name: /^Posto\/grad/ })
+    .click();
+  await page.getByRole("option", { name: "SOLDADO", exact: true }).click();
+  await drawer
+    .getByRole("button", { name: /2\) Acolhimento e proteção/ })
+    .click();
+  await drawer.getByLabel("Suporte psicológico", { exact: true }).check();
+  await drawer.getByRole("button", { name: /3\) Triagem e apuração/ }).click();
+  await select(/^Abriu processo apuratório/, "Sim");
+  await select(/^Procedimento administrativo/, /Sindicância/i);
+  await drawer
+    .getByLabel("Data de início do procedimento", { exact: false })
+    .fill("2026-11-12");
+  await select(/^Status da triagem\/apuração/, "Concluído");
+  await select(/^Abriu novo procedimento ao final da Sindicância/, "Sim");
+  await select(/^Novo procedimento administrativo/, "IPM");
+  await select(/^Status do novo procedimento/, "Concluído");
+  await drawer.getByRole("button", { name: /4\) Acompanhamento/ }).click();
+  await expect(
+    drawer.getByRole("combobox", { name: /^Status de conclusão/ }),
+  ).toHaveText("Concluído");
+  await drawer
+    .getByLabel("Ampla defesa e contraditório assegurados", { exact: true })
+    .check();
+  await drawer
+    .getByRole("textbox", { name: "Síntese do resultado", exact: true })
+    .fill("Apuração finalizada e resultado comunicado.");
+  expect(writes).toHaveLength(0);
+  await drawer
+    .getByRole("button", { name: "Criar notificação", exact: true })
+    .click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({
+    procedureType: "SINDICANCIA",
+    status: "CONCLUDED",
+    subsequentProcedureType: "IPM",
+    subsequentProcedureStatus: "CONCLUDED",
+  });
+});
+
+test("CPCA informa os dois status quando o backend bloqueia a transição", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/cpca-cases/ABERTO", async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    await route.fulfill({
+      status: 400,
+      json: {
+        code: "VALIDATION_ERROR",
+        message: "Dados inválidos.",
+        details: {
+          field: "status",
+          reason: "INVALID_STATUS_TRANSITION",
+          from: "INVESTIGATION",
+          to: "PRELIMINARY_ANALYSIS",
+        },
+      },
+    });
+  });
+  await page.goto("/cpca-cases");
+  await page.locator("tr").filter({ hasText: "ABERTO" }).click();
+  await page.getByRole("button", { name: /3\) Triagem e apuração/ }).click();
+  await page
+    .getByRole("combobox", { name: /^Status da triagem\/apuração/ })
+    .click();
+  await page
+    .getByRole("option", { name: "Análise preliminar", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Salvar alterações", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "O reporte está em “Em apuração”. A mudança para “Análise preliminar” foi bloqueada.",
+    ),
+  ).toBeVisible();
+});
 
 test("indicadores e gráfico separam somente em apuração e concluído", async ({
   page,

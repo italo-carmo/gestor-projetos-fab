@@ -79,6 +79,8 @@ const REASON_MESSAGES: Record<string, string> = {
     "O presidente da comissão não pode ser adicionado como membro.",
   CPCA_COVERAGE_REQUEST_ALREADY_PENDING:
     "Já existe uma solicitação pendente de alteração de cobertura para esta OM.",
+  CPCA_COVERAGE_REQUEST_CHANGED:
+    "A solicitação de cobertura mudou. Revise a lista atualizada de OMs antes de continuar.",
   LOCALITY_INVALID_ID:
     "Uma das OMs selecionadas não está mais disponível. Recarregue a página e revise a cobertura.",
   CPCA_PRESIDENT_NOMINATION_ALREADY_PENDING:

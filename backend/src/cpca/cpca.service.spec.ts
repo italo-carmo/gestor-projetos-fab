@@ -237,6 +237,51 @@ describe('CpcaService security scope', () => {
     ).resolves.toBe('om-managed');
   });
 
+  it('lista para criação a OM formal e as cobertas e bloqueia o envio para outra OM', async () => {
+    const prisma = createPrismaMock();
+    const service = new CpcaService(prisma, createAuditMock() as any);
+    const president = makeCpcaUser({ id: 'president-1', omId: 'om-ldap' });
+    president.permissions.push({
+      resource: 'cpca_cases',
+      action: 'create',
+      scope: 'LOCALITY',
+    });
+    const items = [
+      { id: 'om-formal', code: 'FORMAL', name: 'OM da comissão' },
+      { id: 'om-managed', code: 'GEST', name: 'OM coberta' },
+    ];
+    prisma.cpcaCommissionPresident.findMany.mockResolvedValue([
+      { omId: 'om-formal' },
+    ]);
+    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue([
+      { managedOmId: 'om-managed' },
+    ]);
+    prisma.om.findMany.mockResolvedValue(items);
+
+    await expect(service.localityOptions(president as any)).resolves.toEqual({
+      items,
+    });
+    expect(prisma.om.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['om-formal', 'om-managed'] } },
+      }),
+    );
+    await expect(
+      service.create(
+        {
+          omId: 'om-ldap',
+          complaintType: 'MORAL',
+          aggressorRank: '1S',
+          aggressorGender: 'MASCULINO',
+          victimRank: '2S',
+          victimGender: 'FEMININO',
+        },
+        president as any,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'RBAC_FORBIDDEN' } });
+    expect(prisma.om.findUnique).not.toHaveBeenCalled();
+  });
+
   it('filtra denúncias pela OM formal e gerenciadas, sem incluir a OM LDAP', async () => {
     const prisma = createPrismaMock();
     const service = new CpcaService(prisma, createAuditMock() as any);

@@ -66,6 +66,7 @@ type ApprovalRequestItem = {
   type: ApprovalRequestType;
   status: "PENDING" | "APPROVED" | "REJECTED";
   createdAt: string;
+  coverageRevision?: string;
   decidedAt?: string | null;
   decisionNotes?: string | null;
   attemptNumber?: number;
@@ -394,6 +395,7 @@ export function CpcaPresidentApprovalsPage() {
         type: item.type,
         id: item.id,
         proceedWithExistingPresident,
+        coverageRevision: item.coverageRevision,
       });
       toast.push({
         message: "Solicitação homologada com sucesso.",
@@ -403,6 +405,10 @@ export function CpcaPresidentApprovalsPage() {
       setOverwriteTarget(null);
     } catch (error) {
       const details = extractReason(error);
+      if (details.reason === "CPCA_COVERAGE_REQUEST_CHANGED") {
+        setApproveTarget(null);
+        void requestsQuery.refetch();
+      }
       if (
         details.reason === "CPCA_LOCALITY_ALREADY_HAS_PRESIDENT" &&
         item.type !== "COVERAGE" &&
@@ -434,6 +440,7 @@ export function CpcaPresidentApprovalsPage() {
         type: rejectTarget.type,
         id: rejectTarget.id,
         notes: normalizedReason,
+        coverageRevision: rejectTarget.coverageRevision,
       });
       toast.push({
         message: "Solicitação rejeitada.",
@@ -442,6 +449,10 @@ export function CpcaPresidentApprovalsPage() {
       setRejectTarget(null);
       setRejectReason("");
     } catch (error) {
+      if (extractReason(error).reason === "CPCA_COVERAGE_REQUEST_CHANGED") {
+        setRejectTarget(null);
+        void requestsQuery.refetch();
+      }
       toast.push({
         message:
           parseApiError(error).message ?? "Erro ao rejeitar solicitação.",
