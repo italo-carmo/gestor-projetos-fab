@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AppBar,
@@ -67,7 +67,6 @@ import {
 } from "../app/roleAccess";
 import {
   useLocalities,
-  useMarkMenuUpdateSeen,
   useMe,
   useMenuUpdates,
   useMyFabProfile,
@@ -89,8 +88,7 @@ type NavItem = {
   label: string;
   to: string;
   icon: ReactNode;
-  menuKey?: string;
-  menuKeys?: string[];
+  badge?: { keys: string[]; label: string };
 };
 type NavSection = { id: string; label?: string; items: NavItem[] };
 type SemanticResultItem = {
@@ -153,31 +151,26 @@ const navSections: NavSection[] = [
         label: "CPCA",
         to: "/dashboard/cpca",
         icon: <PolicyRoundedIcon fontSize="small" />,
-        menuKey: "cpca_dashboard",
       },
       {
         label: "Impacto Positivo",
         to: "/social-communication",
         icon: <NewspaperRoundedIcon fontSize="small" />,
-        menuKey: "social_communication",
       },
       {
         label: "Biblioteca",
         to: "/library",
         icon: <PhotoLibraryRoundedIcon fontSize="small" />,
-        menuKey: "library",
       },
       {
         label: "Relatórios",
         to: "/cipavd-reports",
         icon: <DescriptionRoundedIcon fontSize="small" />,
-        menuKey: "cipavd_reports",
       },
       {
         label: "Acervo de Documentos",
         to: "/documents",
         icon: <DescriptionRoundedIcon fontSize="small" />,
-        menuKey: "documents",
       },
     ],
   },
@@ -189,25 +182,21 @@ const navSections: NavSection[] = [
         label: "Atividades de Campo",
         to: "/activities",
         icon: <EventNoteIcon fontSize="small" />,
-        menuKey: "activities_smif",
       },
       {
         label: "GSD e Recrutas",
         to: "/gsd-recruits",
         icon: <PeopleIcon fontSize="small" />,
-        menuKey: "gsd_recruits",
       },
       {
         label: "Elos",
         to: "/elos",
         icon: <ContactPhoneIcon fontSize="small" />,
-        menuKey: "elos",
       },
       {
         label: "Boas Práticas",
         to: "/best-practices",
         icon: <LightbulbRoundedIcon fontSize="small" />,
-        menuKey: "best_practices",
       },
     ],
   },
@@ -219,49 +208,41 @@ const navSections: NavSection[] = [
         label: "Tarefas",
         to: "/tasks",
         icon: <TaskIcon fontSize="small" />,
-        menuKey: "tasks",
       },
       {
         label: "Reuniões",
         to: "/meetings",
         icon: <GroupsIcon fontSize="small" />,
-        menuKey: "meetings",
       },
       {
         label: "Organograma",
         to: "/org-chart",
         icon: <AccountTreeIcon fontSize="small" />,
-        menuKey: "org_chart",
       },
       {
         label: "Cronograma",
         to: "/gantt",
         icon: <TaskIcon fontSize="small" />,
-        menuKey: "tasks",
       },
       {
         label: "Calendário",
         to: "/calendar",
         icon: <EventNoteIcon fontSize="small" />,
-        menuKey: "tasks",
       },
       {
         label: "Missões",
         to: "/missions",
         icon: <FlagRoundedIcon fontSize="small" />,
-        menuKey: "missions",
       },
       {
         label: "Atividades de Campo",
         to: "/activities-cipavd",
         icon: <EventNoteIcon fontSize="small" />,
-        menuKey: "activities_cipavd",
       },
       {
         label: "Avisos",
         to: "/notices",
         icon: <CampaignIcon fontSize="small" />,
-        menuKey: "notices",
       },
     ],
   },
@@ -273,7 +254,6 @@ const navSections: NavSection[] = [
         label: "Pesquisas",
         to: "/dashboard/bi",
         icon: <BarChartRoundedIcon fontSize="small" />,
-        menuKey: "bi",
       },
     ],
   },
@@ -285,43 +265,44 @@ const navSections: NavSection[] = [
         label: "Reportes",
         to: "/cpca-cases",
         icon: <PolicyRoundedIcon fontSize="small" />,
-        menuKeys: ["cpca_cases", "smif_complaints"],
+        badge: {
+          keys: ["cpca_cases", "smif_complaints"],
+          label: "reportes nunca visualizados",
+        },
       },
       {
         label: "Comissão CPCA",
         to: "/cpca-commission",
         icon: <GroupsIcon fontSize="small" />,
-        menuKey: "cpca_commission",
       },
       {
         label: "Cobertura",
         to: "/cpca-coverage",
         icon: <BusinessIcon fontSize="small" />,
-        menuKey: "cpca_coverage",
       },
       {
         label: "OMs do meu ODGSA",
         to: "/odgsa/oms",
         icon: <AccountTreeIcon fontSize="small" />,
-        menuKey: "odgsa_oms",
       },
       {
         label: "Checklist",
         to: "/cpca-checklist",
         icon: <FactCheckRoundedIcon fontSize="small" />,
-        menuKey: "cpca_checklist",
       },
       {
         label: "Homologações CPCA",
         to: "/cpca-president-approvals",
         icon: <ShieldRoundedIcon fontSize="small" />,
-        menuKey: "cpca_president_approvals",
+        badge: {
+          keys: ["cpca_president_approvals"],
+          label: "homologações pendentes",
+        },
       },
       {
         label: "Enviar E-mails",
         to: "/cpca-emails",
         icon: <EmailRoundedIcon fontSize="small" />,
-        menuKey: "cpca_emails",
       },
     ],
   },
@@ -333,13 +314,11 @@ const navSections: NavSection[] = [
         label: "Usuários e Permissões",
         to: "/admin/rbac",
         icon: <PeopleIcon fontSize="small" />,
-        menuKey: "admin_rbac",
       },
       {
         label: "ODGSA",
         to: "/admin/odgsas",
         icon: <AccountTreeIcon fontSize="small" />,
-        menuKey: "odgsa_admin",
       },
       {
         label: "Logs",
@@ -350,28 +329,15 @@ const navSections: NavSection[] = [
         label: "Certificados",
         to: "/ti-certificados",
         icon: <WorkspacePremiumRoundedIcon fontSize="small" />,
-        menuKeys: ["certificate_events", "certificate_templates"],
       },
       {
         label: "Administração",
         to: "/admin",
         icon: <SettingsIcon fontSize="small" />,
-        menuKeys: ["admin_catalog", "admin_email_failures"],
       },
     ],
   },
 ];
-
-function getNavItemMenuKeys(item: NavItem | null | undefined) {
-  if (!item) return [];
-  return Array.from(
-    new Set(
-      [item.menuKey, ...(item.menuKeys ?? [])]
-        .map((menuKey) => String(menuKey ?? "").trim())
-        .filter(Boolean),
-    ),
-  );
-}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
@@ -666,8 +632,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         new Set(
           visibleNavSections
             .flatMap((section) => section.items)
-            .flatMap((item) => getNavItemMenuKeys(item))
-            .filter(Boolean),
+            .flatMap((item) => item.badge?.keys ?? []),
         ),
       ).sort((a, b) => a.localeCompare(b, "pt-BR")),
     [visibleNavSections],
@@ -677,65 +642,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     menuKeysToTrack,
     Boolean(me?.id) && menuKeysToTrack.length > 0,
   );
-  const markMenuUpdateSeen = useMarkMenuUpdateSeen();
-
-  const unreadMenuInfoByKey = useMemo(() => {
-    const map = new Map<
-      string,
-      { unreadCount: number; clearedByMenuSeen: boolean }
-    >();
-    (
-      (menuUpdatesQuery.data?.items ?? []) as Array<{
-        menuKey?: string | null;
-        unreadCount?: number | null;
-        hasUnread?: boolean;
-        clearedByMenuSeen?: boolean;
-      }>
-    ).forEach((item) => {
-      const key = String(item?.menuKey ?? "").trim();
-      if (!key) return;
-      const parsedCount = Number(item?.unreadCount ?? 0);
-      const safeCount = Number.isFinite(parsedCount)
-        ? Math.max(0, Math.floor(parsedCount))
-        : 0;
-      const fallbackCount = item?.hasUnread ? 1 : 0;
-      const unreadCount = safeCount > 0 ? safeCount : fallbackCount;
-      if (unreadCount > 0) {
-        map.set(key, {
+  const unreadCountByMenuKey = useMemo(
+    () =>
+      new Map(
+        menuUpdatesQuery.data?.items.map(({ menuKey, unreadCount }) => [
+          menuKey,
           unreadCount,
-          clearedByMenuSeen: item?.clearedByMenuSeen !== false,
-        });
-      }
-    });
-    return map;
-  }, [menuUpdatesQuery.data?.items]);
-
-  const activeNavItem = useMemo(() => {
-    for (const section of visibleNavSections) {
-      const found = section.items.find(
-        (item) => toPathOnly(item.to) === activeNavItemPath,
-      );
-      if (found) return found;
-    }
-    return null;
-  }, [activeNavItemPath, visibleNavSections]);
-
-  const markMenuAsSeen = useCallback(
-    (menuKeyRaw: string | null | undefined) => {
-      const menuKey = String(menuKeyRaw ?? "").trim();
-      if (!menuKey) return;
-      const info = unreadMenuInfoByKey.get(menuKey);
-      if (!info || info.unreadCount <= 0 || !info.clearedByMenuSeen) return;
-      markMenuUpdateSeen.mutate(menuKey);
-    },
-    [markMenuUpdateSeen, unreadMenuInfoByKey],
+        ]),
+      ),
+    [menuUpdatesQuery.data?.items],
   );
-
-  useEffect(() => {
-    for (const menuKey of getNavItemMenuKeys(activeNavItem)) {
-      markMenuAsSeen(menuKey);
-    }
-  }, [activeNavItem, markMenuAsSeen]);
 
   useEffect(() => {
     const fromUrl = (
@@ -853,9 +769,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <List disablePadding>
               {section.items.map((item) => {
                 const selected = toPathOnly(item.to) === activeNavItemPath;
-                const unreadCount = getNavItemMenuKeys(item).reduce(
+                const unreadCount = (item.badge?.keys ?? []).reduce(
                   (total, menuKey) =>
-                    total + (unreadMenuInfoByKey.get(menuKey)?.unreadCount ?? 0),
+                    total + (unreadCountByMenuKey.get(menuKey) ?? 0),
                   0,
                 );
                 const showUnreadBadge = !sidebarCollapsed && unreadCount > 0;
@@ -873,12 +789,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         : item.to
                     }
                     selected={selected}
-                    onClick={() => {
-                      for (const menuKey of getNavItemMenuKeys(item)) {
-                        markMenuAsSeen(menuKey);
-                      }
-                      setMobileOpen(false);
-                    }}
+                    onClick={() => setMobileOpen(false)}
                     sx={{
                       justifyContent: sidebarCollapsed
                         ? "center"
@@ -916,7 +827,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         {showUnreadBadge ? (
                           <Box
                             component="span"
-                            aria-label="Novidades não visualizadas"
+                            aria-label={`${unreadLabel} ${item.badge?.label}`}
                             sx={{
                               minWidth: 18,
                               height: 18,
@@ -970,9 +881,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       globalLocalityId,
       activeNavItemPath,
       isMobile,
-      markMenuAsSeen,
       sidebarCollapsed,
-      unreadMenuInfoByKey,
+      unreadCountByMenuKey,
       visibleNavSections,
     ],
   );

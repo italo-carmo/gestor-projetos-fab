@@ -3,6 +3,7 @@ import { CpcaService, CPCA_WORKFLOW_CONTEXT } from './cpca.service';
 function createPrismaMock() {
   return {
     cpcComplaintCase: {
+      aggregate: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
       findUnique: jest.fn(),
@@ -15,6 +16,11 @@ function createPrismaMock() {
       findFirst: jest.fn(),
       upsert: jest.fn(),
     },
+    om: { findUnique: jest.fn().mockResolvedValue(null) },
+    cpcaCommissionPresident: { findMany: jest.fn() },
+    cpcaCommissionMember: { findMany: jest.fn().mockResolvedValue([]) },
+    cpcaCommissionCoverageOm: { findMany: jest.fn() },
+    $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn().mockImplementation(async (input: any) => {
       if (Array.isArray(input)) return Promise.all(input);
       return input({});
@@ -170,5 +176,59 @@ describe('CpcaService viewer notifications', () => {
         },
       }),
     );
+  });
+
+  it('conta reportes nunca abertos dentro das OMs acessíveis ao perfil', async () => {
+    const prisma = createPrismaMock();
+    const service = new CpcaService(prisma, createAuditMock() as any);
+    const user = {
+      ...makeManagementUser(),
+      roles: [],
+      permissions: [{ resource: 'cpca_cases', action: 'view', scope: 'LOCALITY' }],
+    } as any;
+    prisma.cpcaCommissionPresident.findMany.mockResolvedValue([{ omId: 'om-1' }]);
+    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue([
+      { managedOmId: 'om-2' },
+    ]);
+    prisma.cpcComplaintCase.aggregate.mockResolvedValue({
+      _count: { _all: 2 },
+      _max: { createdAt: null },
+    });
+
+    await expect(
+      service.summarizeNeverViewedReports(user, CPCA_WORKFLOW_CONTEXT),
+    ).resolves.toEqual({ count: 2, lastEventAt: null });
+    expect(prisma.cpcComplaintCase.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          workflowScope: 'CPCA',
+          omId: { in: ['om-1', 'om-2'] },
+          hasBeenViewed: false,
+          reads: { none: {} },
+        },
+      }),
+    );
+  });
+
+  it('registra a primeira abertura por um usuário local sem mudar a notificação individual', async () => {
+    const prisma = createPrismaMock();
+    const service = new CpcaService(prisma, createAuditMock() as any);
+    const user = {
+      ...makeManagementUser(),
+      roles: [],
+      permissions: [{ resource: 'cpca_cases', action: 'view', scope: 'LOCALITY' }],
+    } as any;
+    prisma.cpcaCommissionPresident.findMany.mockResolvedValue([{ omId: 'om-1' }]);
+    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue([]);
+    prisma.cpcComplaintCase.findUnique.mockResolvedValue(
+      makeComplaint({ hasBeenViewed: false }),
+    );
+
+    const detail = await service.getById('case-1', user);
+
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw.mock.calls[0][1]).toBe('case-1');
+    expect(prisma.cpcComplaintCaseRead.upsert).not.toHaveBeenCalled();
+    expect(detail.viewerNotification.tracked).toBe(false);
   });
 });

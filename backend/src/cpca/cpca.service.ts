@@ -1835,6 +1835,32 @@ export class CpcaService {
     };
   }
 
+  async summarizeNeverViewedReports(
+    user: RbacUser,
+    context: ComplaintWorkflowContext,
+  ) {
+    const canView =
+      hasPermission(user, context.resource, 'view', 'NATIONAL') ||
+      hasPermission(user, context.resource, 'view', 'LOCALITY');
+    if (
+      !canView ||
+      (context.workflowScope === 'SMIF' &&
+        !user.omId &&
+        !this.hasNationalScope(user, context))
+    ) {
+      return { count: 0, lastEventAt: null };
+    }
+
+    const where = await this.buildComplaintWhere({}, user, context);
+    const result = await this.prisma.cpcComplaintCase.aggregate({
+      where: { ...where, hasBeenViewed: false, reads: { none: {} } },
+      _count: { _all: true },
+      _max: { createdAt: true },
+    });
+
+    return { count: result._count._all, lastEventAt: result._max.createdAt };
+  }
+
   async getById(
     id: string,
     user?: RbacUser,
@@ -1896,8 +1922,8 @@ export class CpcaService {
       workflowContext,
     );
 
-    const viewerNotification = await this.markComplaintSeenRecord(item, user);
     const cipavdAccess = await this.resolveCipavdAccess(item, user);
+    const viewerNotification = await this.markComplaintSeenRecord(item, user);
     return {
       ...this.serializeComplaint(item),
       viewerNotification,
@@ -1927,6 +1953,7 @@ export class CpcaService {
         workflowScope: true,
         omId: true,
         localityId: true,
+        hasBeenViewed: true,
         createdAt: true,
         reportedAt: true,
         cipavdThreads: {
@@ -4386,21 +4413,17 @@ export class CpcaService {
   }
 
   private async markComplaintSeenRecord(item: any, user?: RbacUser) {
-    if (!this.shouldTrackComplaintViewerNotifications(user)) {
-      return {
-        tracked: false,
-        isNew: false,
-        wasNew: false,
-        reason: null,
-        label: null,
-        lastEventAt: null,
-        seenAt: null,
-      };
-    }
-
     const userId = this.requireUserId(user);
     const complaintCaseId = String(item?.id ?? '').trim();
-    if (!complaintCaseId) {
+    if (item?.hasBeenViewed === false && complaintCaseId) {
+      await this.prisma.$executeRaw`
+        UPDATE "CpcComplaintCase"
+        SET "hasBeenViewed" = true
+        WHERE "id" = ${complaintCaseId} AND "hasBeenViewed" = false
+      `;
+    }
+
+    if (!this.shouldTrackComplaintViewerNotifications(user) || !complaintCaseId) {
       return {
         tracked: false,
         isNew: false,
@@ -5352,6 +5375,7 @@ export class CpcaService {
           ? this.serializeComplaintValidation(item)
           : null,
       validationLogs: undefined,
+      hasBeenViewed: undefined,
     };
   }
 

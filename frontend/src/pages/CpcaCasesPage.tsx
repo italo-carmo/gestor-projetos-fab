@@ -52,8 +52,6 @@ import {
   useDeleteCpcaCase,
   useFinalizeCpcaCaseCipavdThread,
   useLocalities,
-  useMarkCpcaCaseSeen,
-  useMarkSmifComplaintSeen,
   useMe,
   usePostoOptions,
   useReopenCpcaCaseCipavdThread,
@@ -1158,7 +1156,6 @@ export function CpcaCasesPage({
   const updateCpcaCase = useUpdateCpcaCase();
   const deleteCpcaCase = useDeleteCpcaCase();
   const validateCpcaCase = useValidateCpcaCase();
-  const markCpcaCaseSeen = useMarkCpcaCaseSeen();
   const createCpcaCipavdThread = useCreateCpcaCaseCipavdThread();
   const updateCpcaCipavdThread = useUpdateCpcaCaseCipavdThread();
   const removeCpcaCipavdThread = useRemoveCpcaCaseCipavdThread();
@@ -1168,7 +1165,6 @@ export function CpcaCasesPage({
   const createSmifCase = useCreateSmifComplaintCase();
   const updateSmifCase = useUpdateSmifComplaintCase();
   const deleteSmifCase = useDeleteSmifComplaintCase();
-  const markSmifCaseSeen = useMarkSmifComplaintSeen();
   const createSmifCipavdThread = useCreateSmifComplaintCaseCipavdThread();
   const updateSmifCipavdThread = useUpdateSmifComplaintCaseCipavdThread();
   const removeSmifCipavdThread = useRemoveSmifComplaintCaseCipavdThread();
@@ -1178,7 +1174,6 @@ export function CpcaCasesPage({
   const createCase = isSmifWorkflow ? createSmifCase : createCpcaCase;
   const updateCase = isSmifWorkflow ? updateSmifCase : updateCpcaCase;
   const deleteCase = isSmifWorkflow ? deleteSmifCase : deleteCpcaCase;
-  const markCaseSeen = isSmifWorkflow ? markSmifCaseSeen : markCpcaCaseSeen;
   const createCipavdThread = isSmifWorkflow
     ? createSmifCipavdThread
     : createCpcaCipavdThread;
@@ -1748,9 +1743,6 @@ export function CpcaCasesPage({
     setActiveStep(0);
     setArchiveReasonDialog(null);
     setDrawerOpen(true);
-    if (isNationalScope) {
-      markCaseSeen.mutate(normalizedId);
-    }
   };
 
   const closeDrawer = () => {

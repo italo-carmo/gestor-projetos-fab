@@ -3650,84 +3650,7 @@ export function useMenuUpdates(menuKeys: string[], enabled = true) {
       },
     enabled: enabled && normalizedKeys.length > 0,
     staleTime: 15_000,
-    refetchOnWindowFocus: false,
-  });
-}
-
-function patchMenuUpdatesData(data: unknown, menuKey: string, seenAt: string) {
-  if (!data || typeof data !== "object") return data;
-  const current = data as {
-    items?: Array<{
-      menuKey?: string | null;
-      unreadCount?: number;
-      hasUnread?: boolean;
-      seenAt?: string | null;
-      lastEventAt?: string | null;
-    }>;
-  };
-  if (!Array.isArray(current.items)) return data;
-
-  let changed = false;
-  const items = current.items.map((item) => {
-    if (String(item?.menuKey ?? "").trim() !== menuKey) return item;
-    changed = true;
-    return {
-      ...item,
-      unreadCount: 0,
-      hasUnread: false,
-      seenAt,
-    };
-  });
-
-  if (!changed) return data;
-  return {
-    ...current,
-    items,
-  };
-}
-
-export function useMarkMenuUpdateSeen() {
-  const qc = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (menuKey: string) =>
-      (await api.post(`/menu-updates/${encodeURIComponent(menuKey)}/seen`))
-        .data as {
-        ok: boolean;
-        menuKey: string;
-        seenAt: string;
-      },
-    onMutate: async (menuKeyRaw: string) => {
-      const menuKey = String(menuKeyRaw ?? "").trim();
-      if (!menuKey)
-        return { snapshots: [] as Array<[readonly unknown[], any]> };
-
-      await qc.cancelQueries({ queryKey: ["menuUpdates"] });
-      const snapshots = qc.getQueriesData({ queryKey: ["menuUpdates"] });
-      const seenAt = new Date().toISOString();
-
-      for (const [queryKey, oldData] of snapshots) {
-        qc.setQueryData(
-          queryKey,
-          patchMenuUpdatesData(oldData, menuKey, seenAt),
-        );
-      }
-
-      return { snapshots };
-    },
-    onError: (_error, _menuKey, context) => {
-      for (const [queryKey, data] of context?.snapshots ?? []) {
-        qc.setQueryData(queryKey, data);
-      }
-    },
-    onSuccess: (data) => {
-      const menuKey = String(data?.menuKey ?? "").trim();
-      const seenAt = String(data?.seenAt ?? "").trim();
-      if (!menuKey || !seenAt) return;
-      qc.setQueriesData({ queryKey: ["menuUpdates"] }, (oldData) =>
-        patchMenuUpdatesData(oldData, menuKey, seenAt),
-      );
-    },
+    refetchInterval: 30_000,
   });
 }
 
@@ -3752,24 +3675,17 @@ export function useCpcaCaseLocalityOptions(enabled = true) {
 }
 
 export function useCpcaCase(id: string, enabled = true) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: qk.cpcaCase(id || ""),
-    queryFn: async () => (await api.get(`/cpca-cases/${id}`)).data,
+    queryFn: async () => {
+      const { data } = await api.get(`/cpca-cases/${id}`);
+      void qc.invalidateQueries({ queryKey: ["cpcaCases"] });
+      void qc.invalidateQueries({ queryKey: ["menuUpdates"] });
+      return data;
+    },
     enabled: Boolean(id) && enabled,
     staleTime: 10_000,
-  });
-}
-
-export function useMarkCpcaCaseSeen() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) =>
-      (await api.post(`/cpca-cases/${encodeURIComponent(id)}/seen`)).data,
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: ["cpcaCases"] });
-      qc.invalidateQueries({ queryKey: qk.cpcaCase(id) });
-      qc.invalidateQueries({ queryKey: ["menuUpdates"] });
-    },
   });
 }
 
@@ -4398,24 +4314,17 @@ export function useSmifComplaintCases(
 }
 
 export function useSmifComplaintCase(id: string, enabled = true) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: qk.smifComplaintCase(id || ""),
-    queryFn: async () => (await api.get(`/smif-complaints/${id}`)).data,
+    queryFn: async () => {
+      const { data } = await api.get(`/smif-complaints/${id}`);
+      void qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      void qc.invalidateQueries({ queryKey: ["menuUpdates"] });
+      return data;
+    },
     enabled: Boolean(id) && enabled,
     staleTime: 10_000,
-  });
-}
-
-export function useMarkSmifComplaintSeen() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) =>
-      (await api.post(`/smif-complaints/${encodeURIComponent(id)}/seen`)).data,
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: ["smifComplaints"] });
-      qc.invalidateQueries({ queryKey: qk.smifComplaintCase(id) });
-      qc.invalidateQueries({ queryKey: ["menuUpdates"] });
-    },
   });
 }
 

@@ -1857,6 +1857,7 @@ model CpcComplaintCase {
   validatedById                    String?
   validatedByName                  String?
   validatedByEmail                 String?
+  hasBeenViewed                    Boolean                   @default(false)
   createdById                      String
   updatedById                      String?
   createdAt                        DateTime                  @default(now())
