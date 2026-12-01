@@ -1,5 +1,9 @@
 import { HttpException } from '@nestjs/common';
-import { CpcaService, CPCA_WORKFLOW_CONTEXT } from './cpca.service';
+import {
+  CpcaService,
+  CPCA_WORKFLOW_CONTEXT,
+  SMIF_WORKFLOW_CONTEXT,
+} from './cpca.service';
 
 function createPrismaMock() {
   const tx = {
@@ -57,8 +61,8 @@ function createAuditMock() {
   };
 }
 
-function mockCpcaPresidentNotificationTarget(prisma: any) {
-  prisma.om.findUnique.mockResolvedValue({
+function mockCpcaPresidentTarget(prisma: any, managedOmId?: string) {
+  const managerOm = {
     id: 'om-1',
     code: 'CCA BR',
     name: 'CCA BR',
@@ -71,7 +75,19 @@ function mockCpcaPresidentNotificationTarget(prisma: any) {
       },
     },
     cpcaCoverageAsManaged: [],
-  });
+  };
+  const targetOm = managedOmId
+    ? {
+        id: managedOmId,
+        code: 'OM COBERTA',
+        name: 'OM coberta pela CCA BR',
+        cpcaCommissionPresident: null,
+        cpcaCoverageAsManaged: [{ managerOm }],
+      }
+    : managerOm;
+  prisma.om.findUnique.mockImplementation(async ({ where }) =>
+    where.id === targetOm.id ? targetOm : null,
+  );
 }
 
 function makeUser(args: {
@@ -302,7 +318,7 @@ describe('CpcaService CIPAVD threads', () => {
       workflowScope: 'CPCA',
     });
     prisma.cpcaCommissionPresident.findFirst.mockResolvedValue(null);
-    mockCpcaPresidentNotificationTarget(prisma);
+    mockCpcaPresidentTarget(prisma);
     prisma.__tx.cpcComplaintCipavdThread.create.mockResolvedValue({
       id: 'thread-1',
     });
@@ -374,28 +390,37 @@ describe('CpcaService CIPAVD threads', () => {
     expect(message.text).not.toContain('CCA BR - CCA BR');
   });
 
-  it('permite que o presidente responda e resolva a pendência', async () => {
+  it.each([
+    ['própria', 'om-1'],
+    ['coberta', 'om-2'],
+  ])('resolve pendência de OM %s', async (_, reportOmId) => {
     const prisma = createPrismaMock();
     const audit = createAuditMock();
     const service = new CpcaService(prisma, audit as any);
+    const managerOmId = 'om-1';
+    const managedOmId = reportOmId === managerOmId ? undefined : reportOmId;
     const user = makeUser({
       id: 'president-1',
-      omId: 'om-1',
+      omId: managerOmId,
       roleName: 'CPCA',
       scope: 'LOCALITY',
     });
 
     prisma.cpcComplaintCase.findUnique.mockResolvedValue({
       id: 'case-1',
-      omId: 'om-1',
-      localityId: 'om-1',
+      omId: reportOmId,
+      localityId: reportOmId,
       caseNumber: 'CPCA-2026-BACO-00001',
       workflowScope: 'CPCA',
     });
-    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue([]);
-    prisma.cpcaCommissionPresident.findFirst.mockResolvedValue({
-      id: 'pres-1',
-    });
+    prisma.cpcaCommissionPresident.findMany.mockResolvedValue([
+      { omId: managerOmId },
+    ]);
+    prisma.cpcaCommissionMember.findMany.mockResolvedValue([]);
+    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue(
+      managedOmId ? [{ managedOmId }] : [],
+    );
+    mockCpcaPresidentTarget(prisma, managedOmId);
     prisma.cpcComplaintCipavdThread.findUnique.mockResolvedValue({
       id: 'thread-1',
       complaintCaseId: 'case-1',
@@ -450,6 +475,9 @@ describe('CpcaService CIPAVD threads', () => {
       ],
     });
 
+    const detail = await service.getById('case-1', user as any);
+    expect(detail.cipavdComments.access.canResolvePending).toBe(true);
+
     const result = await service.resolveCipavdThread(
       'case-1',
       'thread-1',
@@ -464,6 +492,15 @@ describe('CpcaService CIPAVD threads', () => {
       id: 'thread-1',
       status: 'RESOLVED',
       statusLabel: 'Resolvida',
+    });
+    expect(prisma.__tx.cpcComplaintCipavdMessage.create).toHaveBeenCalledWith({
+      data: {
+        threadId: 'thread-1',
+        body: 'Despacho anexado e procedimento atualizado.',
+        createdById: user.id,
+        authorKind: 'PRESIDENT',
+        type: 'RESOLUTION',
+      },
     });
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -579,7 +616,7 @@ describe('CpcaService CIPAVD threads', () => {
       workflowScope: 'CPCA',
     });
     prisma.cpcaCommissionPresident.findFirst.mockResolvedValue(null);
-    mockCpcaPresidentNotificationTarget(prisma);
+    mockCpcaPresidentTarget(prisma);
     prisma.cpcComplaintCipavdThread.findUnique.mockResolvedValue({
       id: 'thread-1',
       complaintCaseId: 'case-1',
@@ -630,7 +667,7 @@ describe('CpcaService CIPAVD threads', () => {
     );
   });
 
-  it('bloqueia a resolução da pendência quando o usuário não é o presidente da OM', async () => {
+  it('bloqueia a resolução da pendência por membro da CPCA que cobre a OM', async () => {
     const prisma = createPrismaMock();
     const service = new CpcaService(prisma, createAuditMock() as any);
     const user = makeUser({
@@ -642,15 +679,20 @@ describe('CpcaService CIPAVD threads', () => {
 
     prisma.cpcComplaintCase.findUnique.mockResolvedValue({
       id: 'case-1',
-      omId: 'om-1',
-      localityId: 'om-1',
+      omId: 'om-2',
+      localityId: 'om-2',
       caseNumber: 'CPCA-2026-BACO-00001',
       workflowScope: 'CPCA',
     });
-    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue([]);
-    prisma.cpcaCommissionPresident.findFirst.mockResolvedValue(null);
+    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue([
+      { managedOmId: 'om-2' },
+    ]);
+    mockCpcaPresidentTarget(prisma, 'om-2');
 
-    await expectReason(
+    const detail = await service.getById('case-1', user as any);
+    expect(detail.cipavdComments.access.canResolvePending).toBe(false);
+
+    await expect(
       service.resolveCipavdThread(
         'case-1',
         'thread-1',
@@ -658,8 +700,36 @@ describe('CpcaService CIPAVD threads', () => {
         user as any,
         CPCA_WORKFLOW_CONTEXT,
       ),
-      'RBAC_FORBIDDEN',
+    ).rejects.toMatchObject({ response: { code: 'RBAC_FORBIDDEN' } });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('mantém a exigência de designação direta para resolver pendências de reportes SMIF', async () => {
+    const prisma = createPrismaMock();
+    const service = new CpcaService(prisma, createAuditMock() as any);
+    const user = makeUser({
+      id: 'president-1',
+      omId: 'om-2',
+      roleName: 'CPCA',
+      scope: 'LOCALITY',
+    });
+    user.permissions[0].resource = 'smif_complaints';
+
+    prisma.cpcComplaintCase.findUnique.mockResolvedValue({
+      id: 'case-1',
+      omId: 'om-2',
+      caseNumber: 'SMIF-2026-OM-00001',
+      workflowScope: 'SMIF',
+    });
+    prisma.cpcaCommissionPresident.findFirst.mockResolvedValue(null);
+    mockCpcaPresidentTarget(prisma, 'om-2');
+
+    const detail = await service.getById(
+      'case-1',
+      user as any,
+      SMIF_WORKFLOW_CONTEXT,
     );
+    expect(detail.cipavdComments.access.canResolvePending).toBe(false);
   });
 
   it('permite que a gestão reabra uma pendência resolvida mantendo o histórico', async () => {
@@ -686,7 +756,7 @@ describe('CpcaService CIPAVD threads', () => {
       workflowScope: 'CPCA',
     });
     prisma.cpcaCommissionPresident.findFirst.mockResolvedValue(null);
-    mockCpcaPresidentNotificationTarget(prisma);
+    mockCpcaPresidentTarget(prisma);
     prisma.cpcComplaintCipavdThread.findUnique.mockResolvedValue({
       id: 'thread-1',
       complaintCaseId: 'case-1',
@@ -789,7 +859,7 @@ describe('CpcaService CIPAVD threads', () => {
       workflowScope: 'CPCA',
     });
     prisma.cpcaCommissionPresident.findFirst.mockResolvedValue(null);
-    mockCpcaPresidentNotificationTarget(prisma);
+    mockCpcaPresidentTarget(prisma);
     prisma.cpcComplaintCipavdThread.findUnique.mockResolvedValue({
       id: 'thread-1',
       complaintCaseId: 'case-1',

@@ -4462,24 +4462,26 @@ export class CpcaService {
     complaint: {
       omId?: string | null;
       localityId?: string | null;
+      workflowScope: ComplaintWorkflowScope;
     },
     user?: RbacUser,
   ) {
     const omId = String(complaint.omId ?? complaint.localityId ?? '').trim();
     const userId = String(user?.id ?? '').trim();
     const userIsManagement = this.isCipavdManagementUser(user);
-    const userIsPresident =
-      Boolean(userId) &&
-      Boolean(omId) &&
-      Boolean(
-        await this.prisma.cpcaCommissionPresident.findFirst({
-          where: {
-            omId,
-            userId,
-          },
+    let userIsPresident = false;
+    if (omId && userId) {
+      if (complaint.workflowScope === 'CPCA') {
+        const target = await this.resolveCpcaPresidentTarget(omId);
+        userIsPresident = target?.president.user.id === userId;
+      } else {
+        const assignment = await this.prisma.cpcaCommissionPresident.findFirst({
+          where: { omId, userId },
           select: { id: true },
-        }),
-      );
+        });
+        userIsPresident = Boolean(assignment);
+      }
+    }
 
     return {
       userIsManagement,
@@ -5070,7 +5072,7 @@ export class CpcaService {
     }).format(date);
   }
 
-  private async resolveCpcaPresidentNotificationTarget(omId: string) {
+  private async resolveCpcaPresidentTarget(omId: string) {
     const targetOm = await this.prisma.om.findUnique({
       where: { id: omId },
       select: {
@@ -5157,7 +5159,7 @@ export class CpcaService {
     if (!omId) return;
 
     try {
-      const target = await this.resolveCpcaPresidentNotificationTarget(omId);
+      const target = await this.resolveCpcaPresidentTarget(omId);
       const to = this.normalizeEmail(target?.president.user.email);
       if (!target || !to) {
         this.logger.warn(
