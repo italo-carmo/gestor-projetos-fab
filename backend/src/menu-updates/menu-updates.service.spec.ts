@@ -1,4 +1,5 @@
 import { MenuUpdatesService } from './menu-updates.service';
+import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacUser } from '../rbac/rbac.types';
 
 function buildCpcaUser(overrides: Partial<RbacUser> = {}): RbacUser {
@@ -58,6 +59,30 @@ function buildPrismaMock() {
 }
 
 describe('MenuUpdatesService CPCA badges', () => {
+  it('retorna o total de homologacoes pendentes quando a sidebar envia chaves sem contador', async () => {
+    const prisma = buildPrismaMock();
+    prisma.cpcaPresidentSelfRegistration.count.mockResolvedValue(2);
+    prisma.cpcaPresidentNominationRequest.count.mockResolvedValue(1);
+    prisma.cpcaCommissionCoverageRequest.count.mockResolvedValue(3);
+    const service = new MenuUpdatesService(prisma as unknown as PrismaService);
+
+    const result = await service.list(
+      'cpca_president_approvals,cipavd_reports,documents,certificate_events,certificate_templates',
+      buildCpcaUser({
+        roles: [{ id: 'role-ti', name: 'TI', wildcard: true, permissions: [] }],
+      }),
+    );
+
+    expect(result.items).toMatchObject([
+      {
+        menuKey: 'cpca_president_approvals',
+        unreadCount: 6,
+        hasUnread: true,
+        clearedByMenuSeen: false,
+      },
+    ]);
+  });
+
   it('nao mostra badge de CPCA para usuario que nao e membro nem presidente da comissao', async () => {
     const prisma = buildPrismaMock();
     const service = new MenuUpdatesService(prisma as any);

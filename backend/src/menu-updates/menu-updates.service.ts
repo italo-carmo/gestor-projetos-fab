@@ -670,34 +670,23 @@ export class MenuUpdatesService {
   }
 
   private normalizeMenuKeys(rawMenuKeys: string | string[] | undefined) {
-    const defaultKeys = Object.keys(MENU_UPDATE_RESOURCES).sort((a, b) =>
-      a.localeCompare(b, 'pt-BR'),
-    );
-
     if (rawMenuKeys === undefined) {
-      return defaultKeys;
+      return Object.keys(MENU_UPDATE_RESOURCES).sort((a, b) =>
+        a.localeCompare(b, 'pt-BR'),
+      );
     }
 
+    // A sidebar pode enviar chaves de módulos que ainda não têm contador.
     const tokens = (Array.isArray(rawMenuKeys) ? rawMenuKeys : [rawMenuKeys])
       .flatMap((value) => String(value ?? '').split(','))
       .map((value) => value.trim())
-      .filter(Boolean);
+      .filter((menuKey) =>
+        Object.prototype.hasOwnProperty.call(MENU_UPDATE_RESOURCES, menuKey),
+      );
 
-    const deduped = Array.from(new Set(tokens));
-    const invalid = deduped.filter(
-      (menuKey) =>
-        !Object.prototype.hasOwnProperty.call(MENU_UPDATE_RESOURCES, menuKey),
+    return Array.from(new Set(tokens)).sort((a, b) =>
+      a.localeCompare(b, 'pt-BR'),
     );
-
-    if (invalid.length > 0) {
-      throwError('VALIDATION_ERROR', {
-        field: 'menuKeys',
-        reason: 'INVALID_MENU_KEYS',
-        invalid,
-      });
-    }
-
-    return deduped.sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }
 
   private requireUserId(user?: RbacUser) {
