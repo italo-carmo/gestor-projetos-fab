@@ -362,6 +362,83 @@ describe('CpcaService security scope', () => {
     );
   });
 
+  it('pagina e conta CPCA e SMIF juntos com um escopo de OM próprio para cada origem', async () => {
+    const prisma = createPrismaMock();
+    prisma.$transaction = (queries: Promise<unknown>[]) => Promise.all(queries);
+    prisma.cpcComplaintCipavdThread = {
+      findMany: jest.fn().mockResolvedValue([]),
+    };
+    prisma.cpcComplaintCase.findMany.mockResolvedValue([
+      { id: 'smif-1', workflowScope: 'SMIF', caseNumber: 'SMIF-1' },
+    ]);
+    prisma.cpcComplaintCase.count.mockResolvedValue(21);
+    prisma.cpcaCommissionPresident.findMany.mockResolvedValue([
+      { omId: 'om-1' },
+    ]);
+    prisma.cpcaCommissionCoverageOm.findMany.mockResolvedValue([
+      { managedOmId: 'om-2' },
+    ]);
+    const service = new CpcaService(prisma, createAuditMock() as any);
+    const user = makeCpcaUser({ omId: 'om-1' });
+    user.permissions.push({
+      resource: 'smif_complaints',
+      action: 'view',
+      scope: 'LOCALITY',
+    });
+
+    const result = await service.list(
+      { scope: 'ALL', q: '2026', page: '2' },
+      user,
+    );
+    const caseNumber = { contains: '2026', mode: 'insensitive' };
+    const where = {
+      OR: [
+        { workflowScope: 'CPCA', omId: { in: ['om-1', 'om-2'] }, caseNumber },
+        { workflowScope: 'SMIF', omId: 'om-1', caseNumber },
+      ],
+    };
+    expect(prisma.cpcComplaintCase.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where, skip: 20, take: 20 }),
+    );
+    expect(prisma.cpcComplaintCase.count).toHaveBeenCalledWith({ where });
+    expect(result.total).toBe(21);
+    expect(result.items[0]).toMatchObject({
+      workflowScope: 'SMIF',
+      validation: null,
+      inconsistencies: [],
+    });
+  });
+
+  it.each([
+    [false, undefined, {}],
+    [true, 'PENDING', { validatedAt: null }],
+    [true, 'VALIDATED', { validatedAt: { not: null } }],
+  ] as const)(
+    'consulta apenas CPCA com acesso SMIF=%s e validação=%s',
+    async (canViewSmif, validationStatus, validationWhere) => {
+      const prisma = createPrismaMock();
+      prisma.$transaction = (queries: Promise<unknown>[]) =>
+        Promise.all(queries);
+      prisma.cpcComplaintCase.findMany.mockResolvedValue([]);
+      prisma.cpcComplaintCase.count.mockResolvedValue(0);
+      const service = new CpcaService(prisma, createAuditMock() as any);
+      const user = makeCpcaUser({ omId: 'om-1', national: true });
+      if (canViewSmif) {
+        user.permissions.push({
+          resource: 'smif_complaints',
+          action: 'view',
+          scope: 'NATIONAL',
+        });
+      }
+
+      await service.list({ scope: 'ALL', validationStatus }, user);
+
+      expect(prisma.cpcComplaintCase.count).toHaveBeenCalledWith({
+        where: { workflowScope: 'CPCA', ...validationWhere },
+      });
+    },
+  );
+
   it('bloqueia acesso de usuário CPCA local a caso fora da própria OM e das OMs geridas', async () => {
     const prisma = createPrismaMock();
     const service = new CpcaService(prisma, createAuditMock() as any);

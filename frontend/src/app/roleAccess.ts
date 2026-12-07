@@ -174,7 +174,7 @@ export function resolveHomePath(user: MePayload | undefined) {
     [canSeeSocialCommunication, "/social-communication"],
     [canSeeLibrary, "/library"],
     [canSeeActivities, "/activities"],
-    [canSeeSmifComplaints, "/cpca-cases?scope=SMIF"],
+    [canSeeSmifComplaints, "/cpca-cases"],
     [canSeeGsdRecruits, "/gsd-recruits"],
     [canSeeElos, "/elos"],
     [canSeeBestPractices, "/best-practices"],

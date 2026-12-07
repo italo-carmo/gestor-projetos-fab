@@ -100,6 +100,7 @@ export type ComplaintWorkflowContext = {
 };
 
 export type ComplaintListFilters = {
+  scope?: string;
   localityId?: string;
   status?: string;
   complaintType?: string;
@@ -322,11 +323,15 @@ export class CpcaService {
     @Optional() private readonly mail?: MailService,
   ) {}
 
-  async localityOptions(user?: RbacUser) {
-    const constraints = this.getScopeConstraints(user, CPCA_WORKFLOW_CONTEXT);
-    const allowedLocalityIds = await this.resolveCpcaScopedLocalityIds(
+  async localityOptions(
+    user?: RbacUser,
+    context: ComplaintWorkflowContext = CPCA_WORKFLOW_CONTEXT,
+  ) {
+    const constraints = this.getScopeConstraints(user, context);
+    const allowedLocalityIds = this.resolveAllowedLocalityIdsFromScope(
       constraints,
-      CPCA_WORKFLOW_CONTEXT,
+      await this.resolveCpcaScopedLocalityIds(constraints, context),
+      context,
     );
     if (allowedLocalityIds && allowedLocalityIds.length === 0) {
       return { items: [] };
@@ -347,7 +352,7 @@ export class CpcaService {
     context: ComplaintWorkflowContext = CPCA_WORKFLOW_CONTEXT,
   ) {
     const workflowContext = this.resolveContext(context);
-    const where = await this.buildComplaintWhere(
+    const where = await this.buildReportListWhere(
       filters,
       user,
       workflowContext,
@@ -363,7 +368,11 @@ export class CpcaService {
     const [items, total] = await this.prisma.$transaction([
       complaintModel.findMany({
         where,
-        orderBy: [{ reportedAt: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [
+          { reportedAt: 'desc' },
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
         include: {
           om: { select: { id: true, code: true, name: true } },
           locality: { select: { id: true, code: true, name: true } },
@@ -431,7 +440,7 @@ export class CpcaService {
             )
           : null;
         const inconsistencies =
-          workflowContext.workflowScope === 'CPCA'
+          serialized.workflowScope === 'CPCA'
             ? getCpcaCaseInconsistencies(serialized)
             : [];
 
@@ -668,7 +677,7 @@ export class CpcaService {
     context: ComplaintWorkflowContext = CPCA_WORKFLOW_CONTEXT,
   ) {
     const workflowContext = this.resolveContext(context);
-    const where = await this.buildComplaintWhere(
+    const where = await this.buildReportListWhere(
       filters,
       user,
       workflowContext,
@@ -863,7 +872,7 @@ export class CpcaService {
     context: ComplaintWorkflowContext = CPCA_WORKFLOW_CONTEXT,
   ) {
     const workflowContext = this.resolveContext(context);
-    const where = await this.buildComplaintWhere(
+    const where = await this.buildReportListWhere(
       filters,
       user,
       workflowContext,
@@ -4306,6 +4315,33 @@ export class CpcaService {
     return value;
   }
 
+  private async buildReportListWhere(
+    filters: ComplaintListFilters,
+    user: RbacUser | undefined,
+    context: ComplaintWorkflowContext,
+  ) {
+    const validationStatus = String(filters.validationStatus ?? '')
+      .trim()
+      .toUpperCase();
+    const includeSmif =
+      context.workflowScope === 'CPCA' &&
+      filters.scope === 'ALL' &&
+      !['PENDING', 'VALIDATED'].includes(validationStatus) &&
+      canViewComplaintReports(user, CPCA_WORKFLOW_CONTEXT.resource) &&
+      canViewComplaintReports(user, SMIF_WORKFLOW_CONTEXT.resource) &&
+      (user?.omId || this.hasNationalScope(user, SMIF_WORKFLOW_CONTEXT));
+
+    if (!includeSmif) {
+      return this.buildComplaintWhere(filters, user, context);
+    }
+
+    const where = await Promise.all([
+      this.buildComplaintWhere(filters, user, context),
+      this.buildComplaintWhere(filters, user, SMIF_WORKFLOW_CONTEXT),
+    ]);
+    return { OR: where };
+  }
+
   private async buildComplaintWhere(
     filters: ComplaintListFilters,
     user: RbacUser | undefined,
@@ -4758,6 +4794,7 @@ export class CpcaService {
       case: {
         id: complaint.id,
         caseNumber: complaint.caseNumber,
+        workflowScope: complaint.workflowScope,
         status: complaint.status,
         procedureType: complaint.procedureType,
         reportedAt: complaint.reportedAt,
@@ -5389,14 +5426,14 @@ export class CpcaService {
         reasonLabel: isFinalized ? null : 'Texto da pendência',
         nextSteps: isFinalized
           ? [
-              `Acesse o menu Reportes e selecione a aba ${workflowLabel} se precisar consultar o histórico.`,
+              `Acesse o menu Reportes e filtre a origem por ${workflowLabel} para consultar o histórico.`,
               caseNumber
                 ? `Localize o caso ${caseNumber} e abra a área de pendências.`
                 : 'Abra o reporte correspondente e consulte a área de pendências.',
               'Mantenha o registro para consulta futura, se necessário.',
             ]
           : [
-              `Acesse o menu Reportes e selecione a aba ${workflowLabel}.`,
+              `Acesse o menu Reportes e filtre a origem por ${workflowLabel}.`,
               caseNumber
                 ? `Localize o caso ${caseNumber} e abra a área de pendências.`
                 : 'Abra o reporte correspondente e consulte a área de pendências.',
@@ -5472,6 +5509,7 @@ export class CpcaService {
     const procedureType = String(item?.procedureType ?? 'NOT_DEFINED');
     return {
       ...item,
+      workflowScope,
       detailedViolenceTypes: readComplaintViolenceTypes(item),
       victims: readComplaintVictims(item),
       processOpened:

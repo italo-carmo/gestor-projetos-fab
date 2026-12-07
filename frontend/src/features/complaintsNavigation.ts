@@ -1,10 +1,12 @@
 export type ComplaintWorkflow = "CPCA" | "SMIF";
+export type ComplaintOriginFilter = ComplaintWorkflow | "ALL";
 
 const COMPLAINT_FILTER_PARAMS = [
   "caseId",
   "q",
   "localityId",
   "status",
+  "complaintType",
   "detailedViolenceType",
   "procedureType",
   "validationStatus",
@@ -13,37 +15,22 @@ const COMPLAINT_FILTER_PARAMS = [
   "page",
 ];
 
-export function resolveComplaintWorkflow(args: {
+export function resolveComplaintOrigin(args: {
   requestedScope: string | null;
   canViewCpca: boolean;
   canViewSmif: boolean;
-}): ComplaintWorkflow {
-  const requestedWorkflow: ComplaintWorkflow =
-    String(args.requestedScope ?? "").toUpperCase() === "SMIF"
-      ? "SMIF"
-      : "CPCA";
-
-  if (requestedWorkflow === "CPCA" && args.canViewCpca) return "CPCA";
-  if (requestedWorkflow === "SMIF" && args.canViewSmif) return "SMIF";
-  if (args.canViewCpca) return "CPCA";
-  return "SMIF";
+}): ComplaintOriginFilter {
+  const requested = args.requestedScope?.toUpperCase();
+  if (!args.canViewSmif) return "CPCA";
+  if (!args.canViewCpca) return "SMIF";
+  return requested === "CPCA" || requested === "SMIF" ? requested : "ALL";
 }
 
-export function setComplaintWorkflowParam(
+export function clearComplaintFilterParams(
   currentParams: URLSearchParams,
-  workflow: ComplaintWorkflow,
 ): URLSearchParams {
   const next = new URLSearchParams(currentParams);
-  if (workflow === "SMIF") next.set("scope", "SMIF");
-  else next.delete("scope");
-  return next;
-}
-
-export function buildComplaintWorkflowParams(
-  currentParams: URLSearchParams,
-  workflow: ComplaintWorkflow,
-): URLSearchParams {
-  const next = setComplaintWorkflowParam(currentParams, workflow);
+  next.delete("scope");
   COMPLAINT_FILTER_PARAMS.forEach((param) => next.delete(param));
   return next;
 }

@@ -50,7 +50,10 @@ async function setup(
     report("LEGADO", "ARCHIVED"),
   ],
 ) {
-  const rows = reports.map((row) => ({ ...row, workflowScope: scope }));
+  const rows = reports.map((row) => ({
+    ...row,
+    workflowScope: scope === "ALL" ? row.workflowScope : scope,
+  }));
   const writes: Record<string, unknown>[] = [];
   const statusOf = (row: { status: string }) =>
     ["CONCLUDED", "ARCHIVED"].includes(row.status)
@@ -68,6 +71,7 @@ async function setup(
       ?.split(",");
     const incidentYear = url.searchParams.get("incidentYear");
     const reportedYear = url.searchParams.get("reportedYear");
+    const search = url.searchParams.get("q")?.toUpperCase();
     let body: unknown = { items: [], total: 0 };
     if (path.endsWith("/auth/me"))
       body = {
@@ -96,19 +100,26 @@ async function setup(
         ],
       };
     else if (/\/(cpca-cases|smif-complaints)$/.test(path)) {
+      const endpointOrigin = path.endsWith("/smif-complaints")
+        ? "SMIF"
+        : "CPCA";
+      const includeBoth =
+        endpointOrigin === "CPCA" && url.searchParams.get("scope") === "ALL";
       if (request.method() === "POST") {
         const payload = request.postDataJSON();
         writes.push(payload);
         const created = {
           ...report("NOVO", payload.status),
           ...payload,
-          workflowScope: scope,
+          workflowScope: endpointOrigin,
         };
         rows.push(created);
         body = created;
       } else {
         const filteredRows = rows.filter(
           (row) =>
+            (includeBoth || row.workflowScope === endpointOrigin) &&
+            (!search || row.caseNumber.toUpperCase().includes(search)) &&
             (!filter || statusOf(row) === filter) &&
             (!natureFilter ||
               natureFilter.some((type) =>
@@ -149,6 +160,78 @@ async function setup(
   });
   return { writes };
 }
+
+test("unifica CPCA e SMIF e combina o filtro de origem com a busca", async ({
+  page,
+}) => {
+  await setup(page, "ALL", [
+    report("CPCA-DEMO-C", "RECEIVED"),
+    { ...report("SMIF-DEMO-S", "RECEIVED"), workflowScope: "SMIF" },
+    { ...report("SMIF-OUTRO", "RECEIVED"), workflowScope: "SMIF" },
+  ]);
+  await page.goto("/cpca-cases?q=DEMO");
+
+  const origin = page.getByRole("combobox", { name: "Origem" });
+  const table = page.getByRole("table", { name: "Reportes" });
+  const cpcaRow = table.getByRole("button", { name: /DEMO-C/ });
+  const smifRow = table.getByRole("button", { name: /DEMO-S/ });
+  const selectOrigin = async (value: string) => {
+    await origin.click();
+    await page.getByRole("option", { name: value, exact: true }).click();
+  };
+
+  await expect(origin).toHaveText("Todas");
+  await expect(cpcaRow).toBeVisible();
+  await expect(cpcaRow.getByText("SMIF", { exact: true })).toHaveCount(0);
+  await expect(smifRow.getByText("SMIF", { exact: true })).toBeVisible();
+  await expect(table.getByText("OUTRO", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("1-2 de 2")).toBeVisible();
+
+  const smifDetail = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith("/smif-complaints/SMIF-DEMO-S"),
+  );
+  await smifRow.press("Enter");
+  await smifDetail;
+  const drawer = page.locator(".MuiDrawer-paperAnchorRight");
+  await expect(drawer.getByText("SMIF", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  await selectOrigin("SMIF");
+  await expect(smifRow).toBeVisible();
+  await expect(cpcaRow).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Número do caso" }),
+  ).toHaveValue("DEMO");
+  await expect(page.getByText("1-1 de 1")).toBeVisible();
+  await page.reload();
+  await expect(origin).toHaveText("SMIF");
+  await selectOrigin("CPCA");
+  await expect(cpcaRow).toBeVisible();
+  await expect(smifRow).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Limpar", exact: true }).click();
+  await expect(origin).toHaveText("Todas");
+  await expect(table.getByText("OUTRO", { exact: true })).toBeVisible();
+  await expect(page.getByText("1-3 de 3")).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Nova notificação", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "SMIF", exact: true }).click();
+  await expect(drawer.getByText("Nova notificação SMIF")).toBeVisible();
+});
+
+test("mantém os links antigos do SMIF com o filtro selecionado", async ({
+  page,
+}) => {
+  await setup(page, "SMIF");
+  await page.goto("/smif-complaints?q=ABERTO");
+  await expect(page).toHaveURL(/\/cpca-cases\?q=ABERTO&scope=SMIF$/);
+  await expect(page.getByRole("combobox", { name: "Origem" })).toHaveText(
+    "SMIF",
+  );
+  await expect(page.getByText("ABERTO", { exact: true })).toBeVisible();
+});
 
 test("CPCA: carrega o histórico ao expandir a seção", async ({ page }) => {
   await setup(page);
@@ -626,7 +709,7 @@ test("CPCA permite concluir a sindicância e o procedimento posterior antes do p
   page,
 }) => {
   const { writes } = await setup(page);
-  await page.goto("/cpca-cases");
+  await page.goto("/cpca-cases?scope=CPCA");
   await page
     .getByRole("button", { name: "Nova notificação", exact: true })
     .click();

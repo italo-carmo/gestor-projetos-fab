@@ -34,6 +34,12 @@ import { SmifComplaintsService } from './smif-complaints.service';
 export class SmifComplaintsController {
   constructor(private readonly smifComplaints: SmifComplaintsService) {}
 
+  @Get('locality-options')
+  @RequirePermission('smif_complaints', 'view')
+  localityOptions(@CurrentUser() user: RbacUser) {
+    return this.smifComplaints.localityOptions(user);
+  }
+
   @Get()
   @RequirePermission('smif_complaints', 'view')
   list(

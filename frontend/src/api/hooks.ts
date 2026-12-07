@@ -4300,6 +4300,16 @@ export function useCreateCpcaPresidentSelfRegistration() {
 }
 
 /** SMIF complaints (full workflow parity with CPCA) */
+export function useSmifComplaintLocalityOptions(enabled = true) {
+  return useQuery({
+    queryKey: ["smifComplaints", "localityOptions"],
+    queryFn: async () =>
+      (await api.get("/smif-complaints/locality-options")).data,
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 export function useSmifComplaintCases(
   filters: Record<string, any>,
   enabled = true,
@@ -4320,6 +4330,7 @@ export function useSmifComplaintCase(id: string, enabled = true) {
     queryFn: async () => {
       const { data } = await api.get(`/smif-complaints/${id}`);
       void qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      void qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       void qc.invalidateQueries({ queryKey: ["menuUpdates"] });
       return data;
     },
@@ -4369,7 +4380,11 @@ export function useCreateSmifComplaintCase() {
       (await api.post("/smif-complaints", payload)).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: ["smifComplaintProcedureSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCaseProcedureSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: ["menuUpdates"] });
     },
   });
@@ -4382,7 +4397,11 @@ export function useUpdateSmifComplaintCase() {
       (await api.put(`/smif-complaints/${args.id}`, args.payload)).data,
     onSuccess: (_data, args) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: ["smifComplaintProcedureSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCaseProcedureSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(args.id) });
     },
   });
@@ -4395,7 +4414,11 @@ export function useDeleteSmifComplaintCase() {
       (await api.delete(`/smif-complaints/${id}`)).data,
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: ["smifComplaintProcedureSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCaseProcedureSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(id) });
     },
   });
@@ -4412,6 +4435,7 @@ export function useAddSmifComplaintCaseComment() {
       ).data,
     onSuccess: (_data, args) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(args.id) });
     },
   });
@@ -4433,8 +4457,12 @@ export function useCreateSmifComplaintCaseCipavdThread() {
       ).data,
     onSuccess: (_data, args) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(args.id) });
       qc.invalidateQueries({ queryKey: ["smifComplaintPendingSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCasePendingSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: ["menuUpdates"] });
     },
   });
@@ -4452,8 +4480,12 @@ export function useUpdateSmifComplaintCaseCipavdThread() {
       ).data,
     onSuccess: (_data, args) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(args.id) });
       qc.invalidateQueries({ queryKey: ["smifComplaintPendingSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCasePendingSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: ["cpcaCommission"] });
       qc.invalidateQueries({ queryKey: ["menuUpdates"] });
     },
@@ -4471,8 +4503,12 @@ export function useRemoveSmifComplaintCaseCipavdThread() {
       ).data,
     onSuccess: (_data, args) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(args.id) });
       qc.invalidateQueries({ queryKey: ["smifComplaintPendingSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCasePendingSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: ["cpcaCommission"] });
       qc.invalidateQueries({ queryKey: ["menuUpdates"] });
     },
@@ -4491,8 +4527,12 @@ export function useResolveSmifComplaintCaseCipavdThread() {
       ).data,
     onSuccess: (_data, args) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(args.id) });
       qc.invalidateQueries({ queryKey: ["smifComplaintPendingSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCasePendingSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: ["cpcaCommission"] });
       qc.invalidateQueries({ queryKey: ["menuUpdates"] });
     },
@@ -4511,8 +4551,12 @@ export function useReopenSmifComplaintCaseCipavdThread() {
       ).data,
     onSuccess: (_data, args) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(args.id) });
       qc.invalidateQueries({ queryKey: ["smifComplaintPendingSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCasePendingSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: ["cpcaCommission"] });
       qc.invalidateQueries({ queryKey: ["menuUpdates"] });
     },
@@ -4531,8 +4575,12 @@ export function useFinalizeSmifComplaintCaseCipavdThread() {
       ).data,
     onSuccess: (_data, args) => {
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
+      qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: qk.smifComplaintCase(args.id) });
       qc.invalidateQueries({ queryKey: ["smifComplaintPendingSummary"] });
+      qc.invalidateQueries({
+        queryKey: qk.cpcaCasePendingSummary({ scope: "ALL" }),
+      });
       qc.invalidateQueries({ queryKey: ["cpcaCommission"] });
       qc.invalidateQueries({ queryKey: ["menuUpdates"] });
     },

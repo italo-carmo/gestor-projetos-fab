@@ -17,6 +17,7 @@ import {
   Divider,
   Drawer,
   FormControlLabel,
+  Menu,
   MenuItem,
   Popover,
   Stack,
@@ -27,6 +28,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TablePagination,
   TableRow,
@@ -56,7 +58,6 @@ import {
   useCreateCpcaCase,
   useDeleteCpcaCase,
   useFinalizeCpcaCaseCipavdThread,
-  useLocalities,
   useMe,
   usePostoOptions,
   useReopenCpcaCaseCipavdThread,
@@ -64,6 +65,7 @@ import {
   useRemoveCpcaCaseCipavdThread,
   useSmifComplaintCase,
   useSmifComplaintCases,
+  useSmifComplaintLocalityOptions,
   useSmifComplaintPendingSummary,
   useSmifComplaintProcedureSummary,
   useCreateSmifComplaintCaseCipavdThread,
@@ -82,6 +84,7 @@ import {
 import { parseApiError } from "../app/apiErrors";
 import { can } from "../app/rbac";
 import {
+  canViewComplaintReports,
   hasAnyRole,
   ROLE_COMANDANTE_COMGEP,
   ROLE_COORDENACAO_CIPAVD,
@@ -130,7 +133,11 @@ import {
   COMPLAINT_PROCEDURE_OPTIONS as PROCEDURE_OPTIONS,
   COMPLAINT_PROCEDURE_RESULT_OPTIONS as PROCEDURE_CURRENT_SITUATION_OPTIONS,
 } from "../features/complaintProcedureOptions";
-import { buildComplaintWorkflowParams } from "../features/complaintsNavigation";
+import {
+  clearComplaintFilterParams,
+  resolveComplaintOrigin,
+  type ComplaintWorkflow,
+} from "../features/complaintsNavigation";
 import { ComplaintVictimsFields } from "../components/complaints/ComplaintVictimsFields";
 import {
   createComplaintVictim,
@@ -1039,27 +1046,45 @@ function readComplaintYearFilter(value: string) {
   return /^\d{4}$/.test(value) && value !== "0000" ? value : undefined;
 }
 
-type CpcaCasesPageProps = {
-  workflow?: "CPCA" | "SMIF";
-  workflowNavigation?: ReactNode;
-};
+type ReportLocality = { id: string; code: string; name: string };
 
-export function CpcaCasesPage({
-  workflow = "CPCA",
-  workflowNavigation,
-}: CpcaCasesPageProps) {
+function sortReportLocalities(localities: ReportLocality[]) {
+  return [...localities].sort((a, b) =>
+    formatOmLabel(a).localeCompare(formatOmLabel(b), "pt-BR"),
+  );
+}
+
+export function CpcaCasesPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const { data: me, isLoading: meLoading } = useMe();
-  const isSmifWorkflow = workflow === "SMIF";
+  const canViewCpca = canViewComplaintReports(me, "cpca_cases");
+  const canViewSmif = canViewComplaintReports(me, "smif_complaints");
+  const origin = resolveComplaintOrigin({
+    requestedScope: params.get("scope"),
+    canViewCpca,
+    canViewSmif,
+  });
+  const listIncludesCpca = canViewCpca && origin !== "SMIF";
+  const listIncludesSmif = canViewSmif && origin !== "CPCA";
+  const smifOnly = origin === "SMIF";
+  const [drawerWorkflow, setDrawerWorkflow] =
+    useState<ComplaintWorkflow | null>(null);
+  const [createMenuAnchor, setCreateMenuAnchor] = useState<HTMLElement | null>(
+    null,
+  );
+  const isSmifWorkflow = drawerWorkflow === "SMIF";
   const resourceKey = isSmifWorkflow ? "smif_complaints" : "cpca_cases";
-  const canAccessByRole = can(me, resourceKey, "view");
+  const canAccessByRole = canViewCpca || canViewSmif;
+  const canCreateCpca = listIncludesCpca && can(me, "cpca_cases", "create");
+  const canCreateSmif =
+    listIncludesSmif && can(me, "smif_complaints", "create");
   const canCreateCase = can(me, resourceKey, "create");
   const canUpdateCase = can(me, resourceKey, "update");
   const canDeleteCase = can(me, resourceKey, "delete");
-  const canValidateCpcaCaseByProfile =
-    !isSmifWorkflow && hasAnyRole(me, [ROLE_COMANDANTE_COMGEP, ROLE_TI]);
-  const canValidateCpcaCase = canValidateCpcaCaseByProfile && canAccessByRole;
+  const canValidateCpcaCase =
+    canViewCpca && hasAnyRole(me, [ROLE_COMANDANTE_COMGEP, ROLE_TI]);
+  const showValidationQueue = listIncludesCpca && canValidateCpcaCase;
 
   const q = params.get("q") ?? "";
   const localityId = params.get("localityId") ?? "";
@@ -1068,7 +1093,7 @@ export function CpcaCasesPage({
     : "";
   const detailedViolenceType = params.get("detailedViolenceType") ?? "";
   const procedureType = params.get("procedureType") ?? "";
-  const validationStatus = isSmifWorkflow
+  const validationStatus = smifOnly
     ? ""
     : (params.get("validationStatus") ?? "");
   const incidentYearInput = params.get("incidentYear") ?? "";
@@ -1086,19 +1111,20 @@ export function CpcaCasesPage({
 
   const filters = useMemo(
     () => ({
+      scope: origin === "ALL" ? "ALL" : undefined,
       q: q || undefined,
       localityId: localityId || undefined,
       status: status || undefined,
       detailedViolenceType: detailedViolenceType || undefined,
       procedureType: procedureType || undefined,
-      validationStatus:
-        !isSmifWorkflow && validationStatus ? validationStatus : undefined,
+      validationStatus: validationStatus || undefined,
       incidentYear,
       reportedYear,
       page,
       pageSize: showAllRows ? "all" : pageSize,
     }),
     [
+      origin,
       q,
       localityId,
       status,
@@ -1107,55 +1133,49 @@ export function CpcaCasesPage({
       validationStatus,
       incidentYear,
       reportedYear,
-      isSmifWorkflow,
       page,
       pageSize,
       showAllRows,
     ],
   );
 
-  const cpcaCasesQuery = useCpcaCases(
-    filters,
-    canAccessByRole && !isSmifWorkflow,
-  );
+  const cpcaCasesQuery = useCpcaCases(filters, listIncludesCpca);
   const smifCasesQuery = useSmifComplaintCases(
     filters,
-    canAccessByRole && isSmifWorkflow,
+    listIncludesSmif && smifOnly,
   );
-  const casesQuery = isSmifWorkflow ? smifCasesQuery : cpcaCasesQuery;
+  const casesQuery = smifOnly ? smifCasesQuery : cpcaCasesQuery;
   const cpcaPendingSummaryQuery = useCpcaCasePendingSummary(
     filters,
-    canAccessByRole && !isSmifWorkflow,
+    listIncludesCpca,
   );
   const smifPendingSummaryQuery = useSmifComplaintPendingSummary(
     filters,
-    canAccessByRole && isSmifWorkflow,
+    listIncludesSmif && smifOnly,
   );
-  const pendingSummaryQuery = isSmifWorkflow
+  const pendingSummaryQuery = smifOnly
     ? smifPendingSummaryQuery
     : cpcaPendingSummaryQuery;
   const cpcaProcedureSummaryQuery = useCpcaCaseProcedureSummary(
     filters,
-    canAccessByRole && !isSmifWorkflow,
+    listIncludesCpca,
   );
   const smifProcedureSummaryQuery = useSmifComplaintProcedureSummary(
     filters,
-    canAccessByRole && isSmifWorkflow,
+    listIncludesSmif && smifOnly,
   );
-  const procedureSummaryQuery = isSmifWorkflow
+  const procedureSummaryQuery = smifOnly
     ? smifProcedureSummaryQuery
     : cpcaProcedureSummaryQuery;
   const validationSummaryQuery = useCpcaCaseValidationSummary(
     filters,
-    canAccessByRole && canValidateCpcaCase,
+    showValidationQueue,
   );
-  const cpcaLocalityOptionsQuery = useCpcaCaseLocalityOptions(
-    canAccessByRole && !isSmifWorkflow,
+  const cpcaLocalityOptionsQuery = useCpcaCaseLocalityOptions(listIncludesCpca);
+  const smifLocalityOptionsQuery = useSmifComplaintLocalityOptions(
+    listIncludesSmif &&
+      (Boolean(me?.omId) || can(me, "smif_complaints", "view", "NATIONAL")),
   );
-  const smifLocalitiesQuery = useLocalities(canAccessByRole && isSmifWorkflow);
-  const localitiesQuery = isSmifWorkflow
-    ? smifLocalitiesQuery
-    : cpcaLocalityOptionsQuery;
   const postosQuery = usePostoOptions(canAccessByRole);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [historyPage, setHistoryPage] = useState(0);
@@ -1198,7 +1218,7 @@ export function CpcaCasesPage({
   );
   const historyQuery = useCpcaCaseHistory(
     historyFilters,
-    canAccessByRole && !isSmifWorkflow && historyExpanded,
+    listIncludesCpca && historyExpanded,
   );
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1241,11 +1261,11 @@ export function CpcaCasesPage({
 
   const selectedCpcaCaseQuery = useCpcaCase(
     selectedId,
-    canAccessByRole && drawerOpen && Boolean(selectedId) && !isSmifWorkflow,
+    canViewCpca && drawerOpen && drawerWorkflow === "CPCA",
   );
   const selectedSmifCaseQuery = useSmifComplaintCase(
     selectedId,
-    canAccessByRole && drawerOpen && Boolean(selectedId) && isSmifWorkflow,
+    canViewSmif && drawerOpen && isSmifWorkflow,
   );
   const selectedCaseQuery = isSmifWorkflow
     ? selectedSmifCaseQuery
@@ -1354,11 +1374,14 @@ export function CpcaCasesPage({
     if (key === "detailedViolenceType") {
       next.delete("complaintType");
     }
+    if (key === "scope" && value === "SMIF") {
+      next.delete("validationStatus");
+    }
     setParams(next, { replace: true });
   };
 
   const clearFilters = () =>
-    setParams(buildComplaintWorkflowParams(params, workflow), {
+    setParams(clearComplaintFilterParams(params), {
       replace: true,
     });
 
@@ -1372,7 +1395,8 @@ export function CpcaCasesPage({
     procedureType ||
     validationStatus ||
     incidentYear ||
-    reportedYear,
+    reportedYear ||
+    (canViewCpca && canViewSmif && origin !== "ALL"),
   );
   const historyItems = ((historyQuery.data as any)?.items ?? []) as any[];
   const historyTotalItems = Number((historyQuery.data as any)?.total ?? 0);
@@ -1504,32 +1528,38 @@ export function CpcaCasesPage({
     );
   };
 
-  const localities = useMemo(
-    () =>
-      [...(localitiesQuery.data?.items ?? [])].sort((a: any, b: any) =>
-        formatOmLabel(a).localeCompare(formatOmLabel(b), "pt-BR"),
+  const cpcaLocalities = useMemo(
+    () => sortReportLocalities(cpcaLocalityOptionsQuery.data?.items ?? []),
+    [cpcaLocalityOptionsQuery.data?.items],
+  );
+  const smifLocalities = useMemo(
+    () => sortReportLocalities(smifLocalityOptionsQuery.data?.items ?? []),
+    [smifLocalityOptionsQuery.data?.items],
+  );
+  const filterLocalities = useMemo(() => {
+    if (!listIncludesSmif) return cpcaLocalities;
+    if (!listIncludesCpca) return smifLocalities;
+    return sortReportLocalities(
+      Array.from(
+        new Map(
+          [...cpcaLocalities, ...smifLocalities].map((om) => [om.id, om]),
+        ).values(),
       ),
-    [localitiesQuery.data?.items],
-  );
-  const localityOptionIds = useMemo(
-    () => new Set(localities.map((item: any) => String(item.id ?? ""))),
-    [localities],
-  );
-  const filteredLocalityIsAllowed =
-    Boolean(localityId) && localityOptionIds.has(localityId);
+    );
+  }, [cpcaLocalities, listIncludesCpca, listIncludesSmif, smifLocalities]);
+  const formLocalities = isSmifWorkflow ? smifLocalities : cpcaLocalities;
   const defaultCpcaCreateLocalityId =
-    !isSmifWorkflow && !isNationalScope
-      ? filteredLocalityIsAllowed
-        ? localityId
-        : String(localities[0]?.id ?? "")
-      : "";
-  const defaultCreateLocalityId = isSmifWorkflow
-    ? isNationalScope
-      ? ""
-      : String(me?.omId ?? "")
-    : defaultCpcaCreateLocalityId;
+    cpcaLocalities.find((om) => om.id === localityId)?.id ??
+    cpcaLocalities[0]?.id ??
+    "";
+  const defaultSmifCreateLocalityId = String(me?.omId ?? "");
+  const defaultCreateLocalityId = isNationalScope
+    ? ""
+    : isSmifWorkflow
+      ? defaultSmifCreateLocalityId
+      : defaultCpcaCreateLocalityId;
   const showLocalityFilter =
-    isNationalScope || (!isSmifWorkflow && localities.length > 1);
+    isNationalScope || filterLocalities.length > 1 || Boolean(localityId);
   const canEditFormLocality =
     isNationalScope || (!isSmifWorkflow && isCreateMode);
   const rankOptions: string[] = (postosQuery.data?.items ?? []).map(
@@ -1809,14 +1839,12 @@ export function CpcaCasesPage({
 
   if (meLoading) return <SkeletonState />;
   if (!canAccessByRole) {
-    return (
-      <ErrorState
-        error={{ message: `Acesso negado ao fluxo ${workflowLabel}.` }}
-      />
-    );
+    return <ErrorState error={{ message: "Acesso negado aos reportes." }} />;
   }
-  const openCreate = () => {
-    if (!canCreateCase) return;
+  const openCreate = (workflow: ComplaintWorkflow) => {
+    if (!(workflow === "SMIF" ? canCreateSmif : canCreateCpca)) return;
+    setCreateMenuAnchor(null);
+    setDrawerWorkflow(workflow);
     setIsCreateMode(true);
     setSelectedId("");
     setConfirmDeleteOpen(false);
@@ -1825,7 +1853,11 @@ export function CpcaCasesPage({
     setSummaryPrivacyReview(null);
     setForm({
       ...createDefaultForm(),
-      localityId: defaultCreateLocalityId,
+      localityId: isNationalScope
+        ? ""
+        : workflow === "SMIF"
+          ? defaultSmifCreateLocalityId
+          : defaultCpcaCreateLocalityId,
     });
     setCipavdDraft("");
     setCipavdDraftIsPending(true);
@@ -1837,9 +1869,16 @@ export function CpcaCasesPage({
     setDrawerOpen(true);
   };
 
-  const openDetails = (id: string, threadId?: string) => {
+  const openDetails = (
+    id: string,
+    workflowScope?: string | null,
+    threadId?: string,
+  ) => {
     const normalizedId = String(id ?? "").trim();
     if (!normalizedId) return;
+    const workflow = (workflowScope ?? origin) === "SMIF" ? "SMIF" : "CPCA";
+    if (!(workflow === "SMIF" ? canViewSmif : canViewCpca)) return;
+    setDrawerWorkflow(workflow);
     setIsCreateMode(false);
     setSelectedId(normalizedId);
     setConfirmDeleteOpen(false);
@@ -1857,6 +1896,7 @@ export function CpcaCasesPage({
 
   const closeDrawer = () => {
     setDrawerOpen(false);
+    setDrawerWorkflow(null);
     setSelectedId("");
     setIsCreateMode(false);
     setConfirmDeleteOpen(false);
@@ -2554,7 +2594,7 @@ export function CpcaCasesPage({
             SelectProps={{ MenuProps: LONG_SELECT_MENU_PROPS }}
           >
             {canEditFormLocality && <MenuItem value="">Selecionar</MenuItem>}
-            {localities.map((loc: any) => (
+            {formLocalities.map((loc) => (
               <MenuItem key={loc.id} value={loc.id}>
                 {formatOmLabel(loc)}
               </MenuItem>
@@ -3750,22 +3790,41 @@ export function CpcaCasesPage({
       >
         <Box>
           <Typography variant="h4" fontWeight={700}>
-            {workflowNavigation ? "Reportes" : `${workflowLabel} - Reportes`}
+            Reportes
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            {workflowNavigation
-              ? "Gestão dos fluxos sigilosos de CPCA e SMIF, conforme ICA 30-13 (Arts. 47 a 57)."
-              : "Fluxo sigiloso em etapas, conforme ICA 30-13 (Arts. 47 a 57)."}
+            Gestão dos fluxos sigilosos conforme ICA 30-13 (Arts. 47 a 57).
           </Typography>
         </Box>
-        {canCreateCase && (
-          <Button variant="contained" onClick={openCreate}>
+        {(canCreateCpca || canCreateSmif) && (
+          <Button
+            id="create-report-button"
+            variant="contained"
+            aria-haspopup={canCreateCpca && canCreateSmif ? "menu" : undefined}
+            aria-controls={createMenuAnchor ? "create-report-menu" : undefined}
+            aria-expanded={createMenuAnchor ? true : undefined}
+            onClick={(event) => {
+              if (canCreateCpca && canCreateSmif) {
+                setCreateMenuAnchor(event.currentTarget);
+              } else {
+                openCreate(canCreateCpca ? "CPCA" : "SMIF");
+              }
+            }}
+          >
             Nova notificação
           </Button>
         )}
       </Stack>
-
-      {workflowNavigation}
+      <Menu
+        id="create-report-menu"
+        anchorEl={createMenuAnchor}
+        open={Boolean(createMenuAnchor) && canCreateCpca && canCreateSmif}
+        onClose={() => setCreateMenuAnchor(null)}
+        slotProps={{ list: { "aria-labelledby": "create-report-button" } }}
+      >
+        <MenuItem onClick={() => openCreate("CPCA")}>CPCA</MenuItem>
+        <MenuItem onClick={() => openCreate("SMIF")}>SMIF</MenuItem>
+      </Menu>
 
       <Box
         sx={{
@@ -3773,7 +3832,7 @@ export function CpcaCasesPage({
           gridTemplateColumns: {
             xs: "1fr",
             sm: "repeat(2, minmax(0, 1fr))",
-            lg: `repeat(${canValidateCpcaCase ? 4 : 3}, minmax(0, 1fr))`,
+            lg: `repeat(${showValidationQueue ? 4 : 3}, minmax(0, 1fr))`,
           },
           gap: { xs: 1, sm: 2 },
           mb: 2,
@@ -3830,7 +3889,7 @@ export function CpcaCasesPage({
           onClick={() => setPendingModalOpen(true)}
         />
 
-        {canValidateCpcaCase && (
+        {showValidationQueue && (
           <ReportKpiCard
             title="Validação da comissão"
             value={
@@ -3876,6 +3935,26 @@ export function CpcaCasesPage({
               onChange={(e) => updateParam("q", e.target.value)}
               sx={{ minWidth: { xs: 0, md: 200 } }}
             />
+            {canViewCpca && canViewSmif && (
+              <TextField
+                id="report-origin"
+                select
+                size="small"
+                label="Origem"
+                value={origin}
+                onChange={(event) =>
+                  updateParam(
+                    "scope",
+                    event.target.value === "ALL" ? "" : event.target.value,
+                  )
+                }
+                sx={{ minWidth: { xs: 0, md: 150 } }}
+              >
+                <MenuItem value="ALL">Todas</MenuItem>
+                <MenuItem value="CPCA">CPCA</MenuItem>
+                <MenuItem value="SMIF">SMIF</MenuItem>
+              </TextField>
+            )}
             {showLocalityFilter && (
               <TextField
                 select
@@ -3887,7 +3966,11 @@ export function CpcaCasesPage({
                 SelectProps={{ MenuProps: LONG_SELECT_MENU_PROPS }}
               >
                 <MenuItem value="">Todas</MenuItem>
-                {localities.map((loc: any) => (
+                {localityId &&
+                  !filterLocalities.some((om) => om.id === localityId) && (
+                    <MenuItem value={localityId}>OM selecionada</MenuItem>
+                  )}
+                {filterLocalities.map((loc) => (
                   <MenuItem key={loc.id} value={loc.id}>
                     {formatOmLabel(loc)}
                   </MenuItem>
@@ -3931,7 +4014,7 @@ export function CpcaCasesPage({
                 </MenuItem>
               ))}
             </TextField>
-            {!isSmifWorkflow && (
+            {listIncludesCpca && (
               <TextField
                 select
                 size="small"
@@ -3992,7 +4075,7 @@ export function CpcaCasesPage({
       </Card>
 
       <Card>
-        <CardContent>
+        <TableContainer component={CardContent}>
           {casesQuery.isLoading ? (
             <SkeletonState />
           ) : casesQuery.isError ? (
@@ -4006,12 +4089,12 @@ export function CpcaCasesPage({
               description={
                 hasReportFilters
                   ? "Nenhum reporte corresponde aos filtros aplicados."
-                  : `Registre a primeira ocorrência de ${workflowLabel} para iniciar o acompanhamento.`
+                  : "Os reportes registrados aparecerão aqui."
               }
             />
           ) : (
             <>
-              {!isSmifWorkflow && (
+              {listIncludesCpca && (
                 <Stack
                   direction="row"
                   spacing={1}
@@ -4034,7 +4117,7 @@ export function CpcaCasesPage({
                   </Typography>
                 </Stack>
               )}
-              <Table size="small">
+              <Table size="small" aria-label="Reportes">
                 <TableHead>
                   <TableRow sx={{ bgcolor: "primary.main" }}>
                     <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
@@ -4059,7 +4142,9 @@ export function CpcaCasesPage({
                 </TableHead>
                 <TableBody>
                   {items.map((item: any) => {
-                    const inconsistencies = isSmifWorkflow
+                    const isSmifReport =
+                      (item.workflowScope ?? origin) === "SMIF";
+                    const inconsistencies = isSmifReport
                       ? []
                       : Array.isArray(item.inconsistencies)
                         ? item.inconsistencies
@@ -4080,7 +4165,7 @@ export function CpcaCasesPage({
                     );
                     const validation = item.validation ?? null;
                     const isPendingValidation =
-                      !isSmifWorkflow && !validation?.isValidated;
+                      !isSmifReport && !validation?.isValidated;
 
                     return (
                       <TableRow
@@ -4088,11 +4173,11 @@ export function CpcaCasesPage({
                         hover
                         role="button"
                         tabIndex={0}
-                        onClick={() => openDetails(item.id)}
+                        onClick={() => openDetails(item.id, item.workflowScope)}
                         onKeyDown={(event) => {
                           if (event.key === "Enter" || event.key === " ") {
                             event.preventDefault();
-                            openDetails(item.id);
+                            openDetails(item.id, item.workflowScope);
                           }
                         }}
                         sx={{
@@ -4108,7 +4193,9 @@ export function CpcaCasesPage({
                             : {}),
                         }}
                       >
-                        <TableCell sx={{ minWidth: 320, maxWidth: 440 }}>
+                        <TableCell
+                          sx={{ minWidth: { xs: 180, md: 320 }, maxWidth: 440 }}
+                        >
                           <Stack spacing={0.6}>
                             <Stack
                               direction="row"
@@ -4128,6 +4215,13 @@ export function CpcaCasesPage({
                                   item.caseNumber,
                                 )}
                               </Typography>
+                              {isSmifReport && (
+                                <Chip
+                                  size="small"
+                                  variant="outlined"
+                                  label="SMIF"
+                                />
+                              )}
                               {Array.isArray(item.victims) &&
                                 item.victims.length > 1 && (
                                   <Chip
@@ -4136,7 +4230,7 @@ export function CpcaCasesPage({
                                     label={`${item.victims.length} vítimas`}
                                   />
                                 )}
-                              {!isSmifWorkflow && validation?.isValidated && (
+                              {!isSmifReport && validation?.isValidated && (
                                 <Tooltip
                                   title={getValidationTooltip(validation)}
                                 >
@@ -4301,7 +4395,7 @@ export function CpcaCasesPage({
               </Table>
             </>
           )}
-        </CardContent>
+        </TableContainer>
         {totalItems > 0 && (
           <TablePagination
             component="div"
@@ -4321,7 +4415,7 @@ export function CpcaCasesPage({
         )}
       </Card>
 
-      {!isSmifWorkflow && (
+      {listIncludesCpca && (
         <Accordion
           disableGutters
           expanded={historyExpanded}
@@ -4629,6 +4723,14 @@ export function CpcaCasesPage({
               {isCreateMode
                 ? `Nova notificação ${workflowLabel}`
                 : `Caso ${selectedCaseQuery.data?.caseNumber ?? ""}`}
+              {!isCreateMode && isSmifWorkflow && (
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label="SMIF"
+                  sx={{ ml: 1 }}
+                />
+              )}
             </Typography>
             <Stack
               direction="row"
@@ -5839,7 +5941,7 @@ export function CpcaCasesPage({
         isError={procedureSummaryQuery.isError}
         onSelectItem={(item) => {
           setProcedureModalOpen(false);
-          openDetails(item.id);
+          openDetails(item.id, item.workflowScope);
         }}
       />
 
@@ -5874,13 +5976,13 @@ export function CpcaCasesPage({
                     tabIndex={0}
                     onClick={() => {
                       setValidationModalOpen(false);
-                      openDetails(item.id);
+                      openDetails(item.id, "CPCA");
                     }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         setValidationModalOpen(false);
-                        openDetails(item.id);
+                        openDetails(item.id, "CPCA");
                       }
                     }}
                     sx={{
@@ -5983,13 +6085,21 @@ export function CpcaCasesPage({
                           tabIndex={0}
                           onClick={() => {
                             setPendingModalOpen(false);
-                            openDetails(item.case.id, item.threadId);
+                            openDetails(
+                              item.case.id,
+                              item.case.workflowScope,
+                              item.threadId,
+                            );
                           }}
                           onKeyDown={(event) => {
                             if (event.key === "Enter" || event.key === " ") {
                               event.preventDefault();
                               setPendingModalOpen(false);
-                              openDetails(item.case.id, item.threadId);
+                              openDetails(
+                                item.case.id,
+                                item.case.workflowScope,
+                                item.threadId,
+                              );
                             }
                           }}
                           sx={{
@@ -6006,11 +6116,24 @@ export function CpcaCasesPage({
                               spacing={1}
                               justifyContent="space-between"
                             >
-                              <Typography fontWeight={700}>
-                                {formatComplaintCaseNumberForDisplay(
-                                  item.case.caseNumber,
+                              <Stack
+                                direction="row"
+                                alignItems="center"
+                                spacing={0.75}
+                              >
+                                <Typography fontWeight={700}>
+                                  {formatComplaintCaseNumberForDisplay(
+                                    item.case.caseNumber,
+                                  )}
+                                </Typography>
+                                {item.case.workflowScope === "SMIF" && (
+                                  <Chip
+                                    size="small"
+                                    variant="outlined"
+                                    label="SMIF"
+                                  />
                                 )}
-                              </Typography>
+                              </Stack>
                               <Typography
                                 variant="caption"
                                 color="text.secondary"
@@ -6058,13 +6181,21 @@ export function CpcaCasesPage({
                             tabIndex={0}
                             onClick={() => {
                               setPendingModalOpen(false);
-                              openDetails(item.case.id, item.threadId);
+                              openDetails(
+                                item.case.id,
+                                item.case.workflowScope,
+                                item.threadId,
+                              );
                             }}
                             onKeyDown={(event) => {
                               if (event.key === "Enter" || event.key === " ") {
                                 event.preventDefault();
                                 setPendingModalOpen(false);
-                                openDetails(item.case.id, item.threadId);
+                                openDetails(
+                                  item.case.id,
+                                  item.case.workflowScope,
+                                  item.threadId,
+                                );
                               }
                             }}
                             sx={{
@@ -6082,11 +6213,24 @@ export function CpcaCasesPage({
                                 spacing={1}
                                 justifyContent="space-between"
                               >
-                                <Typography fontWeight={700}>
-                                  {formatComplaintCaseNumberForDisplay(
-                                    item.case.caseNumber,
+                                <Stack
+                                  direction="row"
+                                  alignItems="center"
+                                  spacing={0.75}
+                                >
+                                  <Typography fontWeight={700}>
+                                    {formatComplaintCaseNumberForDisplay(
+                                      item.case.caseNumber,
+                                    )}
+                                  </Typography>
+                                  {item.case.workflowScope === "SMIF" && (
+                                    <Chip
+                                      size="small"
+                                      variant="outlined"
+                                      label="SMIF"
+                                    />
                                   )}
-                                </Typography>
+                                </Stack>
                                 <Typography
                                   variant="caption"
                                   color="text.secondary"

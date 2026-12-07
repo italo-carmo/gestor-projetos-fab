@@ -45,6 +45,7 @@ export class CpcaController {
   @Get()
   @RequirePermission('cpca_cases', 'view')
   list(
+    @Query('scope') scope: string | undefined,
     @Query('omId') omId: string | undefined,
     @Query('localityId') localityId: string | undefined,
     @Query('status') status: string | undefined,
@@ -61,6 +62,7 @@ export class CpcaController {
   ) {
     return this.cpca.list(
       {
+        scope,
         localityId: omId ?? localityId,
         status,
         complaintType,
@@ -93,6 +95,7 @@ export class CpcaController {
   @Get('cipavd-pending-summary')
   @RequirePermission('cpca_cases', 'view')
   cipavdPendingSummary(
+    @Query('scope') scope: string | undefined,
     @Query('omId') omId: string | undefined,
     @Query('localityId') localityId: string | undefined,
     @Query('status') status: string | undefined,
@@ -107,6 +110,7 @@ export class CpcaController {
   ) {
     return this.cpca.pendingSummary(
       {
+        scope,
         localityId: omId ?? localityId,
         status,
         complaintType,
@@ -153,6 +157,7 @@ export class CpcaController {
   @Get('procedure-summary')
   @RequirePermission('cpca_cases', 'view')
   procedureSummary(
+    @Query('scope') scope: string | undefined,
     @Query('omId') omId: string | undefined,
     @Query('localityId') localityId: string | undefined,
     @Query('status') status: string | undefined,
@@ -167,6 +172,7 @@ export class CpcaController {
   ) {
     return this.cpca.procedureSummary(
       {
+        scope,
         localityId: omId ?? localityId,
         status,
         complaintType,

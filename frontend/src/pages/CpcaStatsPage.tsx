@@ -605,9 +605,9 @@ export function CpcaStatsPage() {
     navigate(`/cpca-cases?q=${encodeURIComponent(caseNumber)}`);
   };
   const openCpcaCasesPanel = () => {
-    const next = new URLSearchParams();
+    const next = new URLSearchParams({ scope: "CPCA" });
     if (localityId) next.set("localityId", localityId);
-    navigate(`/cpca-cases${next.toString() ? `?${next.toString()}` : ""}`);
+    navigate(`/cpca-cases?${next}`);
   };
   const getStatusLabel = (status: string | null | undefined) =>
     getComplaintStatusLabel(status);
@@ -685,7 +685,7 @@ export function CpcaStatsPage() {
         .slice(0, 10);
   const openCpcaCasesFromDetail = () => {
     if (!chartDetail) return;
-    const next = new URLSearchParams();
+    const next = new URLSearchParams({ scope: "CPCA" });
     if (localityId) next.set("localityId", localityId);
     if (chartDetail.kind === "status") {
       next.set("status", String(chartDetail.item?.status ?? ""));
@@ -699,7 +699,7 @@ export function CpcaStatsPage() {
         String(chartDetail.item?.detailedViolenceType ?? ""),
       );
     }
-    navigate(`/cpca-cases${next.toString() ? `?${next.toString()}` : ""}`);
+    navigate(`/cpca-cases?${next}`);
   };
   const canFilterOpenCases = Boolean(
     chartDetail &&
@@ -734,7 +734,11 @@ export function CpcaStatsPage() {
           </Typography>
         </Box>
         {canViewReports && (
-          <Button component={Link} to="/cpca-cases" variant="outlined">
+          <Button
+            component={Link}
+            to="/cpca-cases?scope=CPCA"
+            variant="outlined"
+          >
             Abrir reportes
           </Button>
         )}

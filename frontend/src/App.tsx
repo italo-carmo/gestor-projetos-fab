@@ -33,7 +33,7 @@ import { ManualCipavdPage } from "./pages/ManualCipavdPage";
 import { ComgepSituationRoomPage } from "./pages/ComgepSituationRoomPage";
 import { MissionsPage } from "./pages/MissionsPage";
 import { SocialCommunicationPage } from "./pages/SocialCommunicationPage";
-import { ComplaintsPage } from "./pages/ComplaintsPage";
+import { CpcaCasesPage } from "./pages/CpcaCasesPage";
 import { CpcaChecklistPage } from "./pages/CpcaChecklistPage";
 import { CpcaCommissionPage } from "./pages/CpcaCommissionPage";
 import { CpcaPresidentApprovalsPage } from "./pages/CpcaPresidentApprovalsPage";
@@ -315,7 +315,7 @@ function App() {
                         canViewComplaintReports(user, "smif_complaints")
                       }
                     >
-                      <ComplaintsPage />
+                      <CpcaCasesPage />
                     </RequireRoleAccess>
                   }
                 />

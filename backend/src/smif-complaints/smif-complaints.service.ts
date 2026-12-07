@@ -22,6 +22,10 @@ export class SmifComplaintsService {
     return this.cpca.list(filters, user, SMIF_WORKFLOW_CONTEXT);
   }
 
+  async localityOptions(user?: RbacUser) {
+    return this.cpca.localityOptions(user, SMIF_WORKFLOW_CONTEXT);
+  }
+
   async getById(id: string, user?: RbacUser) {
     return this.cpca.getById(id, user, SMIF_WORKFLOW_CONTEXT);
   }
