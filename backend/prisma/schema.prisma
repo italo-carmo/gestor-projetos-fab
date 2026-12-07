@@ -1797,6 +1797,7 @@ model CpcComplaintCase {
   notifierGender                   CpcGender                 @default(NAO_INFORMADO)
   notifierAgeRange                 String?
   detailedViolenceType             String?
+  detailedViolenceTypes            String[]                  @default([])
   harassmentContext                String?
   occurrenceLocation               String?
   incidentFrequency                String?

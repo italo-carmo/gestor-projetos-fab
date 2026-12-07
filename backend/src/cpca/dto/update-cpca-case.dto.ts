@@ -10,6 +10,7 @@ import {
   IsString,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -31,6 +32,7 @@ import {
   CPCA_PROCEDURE_TYPES,
   CPCA_RETALIATION_AGAINST_OPTIONS,
   CPCA_RETALIATION_REPORTED_OPTIONS,
+  type CpcaDetailedViolenceType,
 } from './create-cpca-case.dto';
 
 export class UpdateCpcaCaseDto {
@@ -67,12 +69,12 @@ export class UpdateCpcaCaseDto {
   @MaxLength(4000)
   processNotOpenedReason?: string;
 
-  @IsOptional()
-  @IsISO8601()
+  @ValidateIf((_, value) => value !== undefined)
+  @IsISO8601({ strict: true })
   incidentDate?: string;
 
-  @IsOptional()
-  @IsISO8601()
+  @ValidateIf((_, value) => value !== undefined)
+  @IsISO8601({ strict: true })
   reportedAt?: string;
 
   @IsOptional()
@@ -127,7 +129,13 @@ export class UpdateCpcaCaseDto {
 
   @IsOptional()
   @IsIn(CPCA_DETAILED_VIOLENCE_TYPES)
-  detailedViolenceType?: (typeof CPCA_DETAILED_VIOLENCE_TYPES)[number];
+  detailedViolenceType?: CpcaDetailedViolenceType;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(CPCA_DETAILED_VIOLENCE_TYPES, { each: true })
+  detailedViolenceTypes?: CpcaDetailedViolenceType[];
 
   @IsOptional()
   @IsIn(CPCA_HARASSMENT_CONTEXTS)

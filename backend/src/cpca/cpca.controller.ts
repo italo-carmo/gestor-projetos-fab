@@ -11,9 +11,13 @@ import {
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../common/current-user.decorator';
-import { RequirePermission } from '../rbac/require-permission.decorator';
+import {
+  ExcludeRoles,
+  RequirePermission,
+} from '../rbac/require-permission.decorator';
 import { RbacGuard } from '../rbac/rbac.guard';
 import type { RbacUser } from '../rbac/rbac.types';
+import { ROLE_COORDENACAO_CIPAVD } from '../rbac/role-access';
 import { AddCpcaCaseCommentDto } from './dto/add-cpca-case-comment.dto';
 import { CreateCpcaCaseCipavdThreadDto } from './dto/create-cpca-case-cipavd-thread.dto';
 import { CreateCpcaCaseDto } from './dto/create-cpca-case.dto';
@@ -26,10 +30,13 @@ import { CpcaService } from './cpca.service';
 
 @Controller('cpca-cases')
 @UseGuards(JwtAuthGuard, RbacGuard)
+@ExcludeRoles(ROLE_COORDENACAO_CIPAVD)
 export class CpcaController {
   constructor(private readonly cpca: CpcaService) {}
 
+  // The CPCA dashboard also uses these OM options.
   @Get('locality-options')
+  @ExcludeRoles()
   @RequirePermission('cpca_cases', 'view')
   localityOptions(@CurrentUser() user: RbacUser) {
     return this.cpca.localityOptions(user);
@@ -71,6 +78,7 @@ export class CpcaController {
   }
 
   @Get('stats')
+  @ExcludeRoles()
   @RequirePermission('cpca_dashboard', 'view')
   stats(
     @Query('omId') omId: string | undefined,

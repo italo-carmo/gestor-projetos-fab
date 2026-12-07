@@ -38,12 +38,12 @@ function makeUser() {
   };
 }
 
-describe('CpcaService reportedAt', () => {
+describe('CpcaService datas do reporte', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('persiste a data da notificação informada na criação do caso', async () => {
+  it('persiste as datas da notificação e do fato informadas na criação do caso', async () => {
     const prisma = createPrismaMock();
     const audit = createAuditMock();
     const service = new CpcaService(prisma, audit as any);
@@ -90,6 +90,7 @@ describe('CpcaService reportedAt', () => {
         victimRank: '2S',
         victimGender: 'FEMININO',
         reportedAt: '2024-01-15',
+        incidentDate: '2024-01-12',
       } as any,
       makeUser() as any,
     );
@@ -99,6 +100,9 @@ describe('CpcaService reportedAt', () => {
     expect(createCall.data.reportedAt).toBeInstanceOf(Date);
     expect(createCall.data.reportedAt.toISOString()).toBe(
       '2024-01-15T12:00:00.000Z',
+    );
+    expect(createCall.data.incidentDate.toISOString()).toBe(
+      '2024-01-12T12:00:00.000Z',
     );
     expect(createCall.data).not.toHaveProperty('localityId');
   });
@@ -115,6 +119,8 @@ describe('CpcaService reportedAt', () => {
       caseNumber: 'CPCA-2026-BACG-00001',
       workflowScope: 'CPCA',
       complaintType: 'MORAL',
+      reportedAt: new Date('2023-08-19T12:00:00Z'),
+      incidentDate: new Date('2023-08-18T12:00:00Z'),
       victimIsNotifier: true,
       victimRank: '2S',
       victimGender: 'FEMININO',
@@ -168,6 +174,31 @@ describe('CpcaService reportedAt', () => {
     expect(updateCall.data.reportedAt.toISOString()).toBe(
       '2023-08-20T12:00:00.000Z',
     );
+    expect(updateCall.data.incidentDate).toBeUndefined();
     expect(updateCall.data).not.toHaveProperty('localityId');
+  });
+
+  it('rejeita editar um reporte antigo sem a data do fato', async () => {
+    const prisma = createPrismaMock();
+    const service = new CpcaService(prisma, createAuditMock() as any);
+    prisma.cpcComplaintCase.findUnique.mockResolvedValue({
+      id: 'case-1',
+      workflowScope: 'CPCA',
+      reportedAt: new Date('2023-08-20T12:00:00Z'),
+      incidentDate: null,
+    });
+    jest.spyOn(service as any, 'assertCaseAccess').mockResolvedValue(undefined);
+
+    await expect(
+      service.update('case-1', {}, makeUser() as any),
+    ).rejects.toMatchObject({
+      response: {
+        details: {
+          field: 'incidentDate',
+          reason: 'COMPLAINT_INCIDENT_DATE_REQUIRED',
+        },
+      },
+    });
+    expect(prisma.cpcComplaintCase.update).not.toHaveBeenCalled();
   });
 });

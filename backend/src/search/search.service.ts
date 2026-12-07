@@ -8,6 +8,7 @@ import {
   ROLE_COMGEP,
   ROLE_COORDENACAO_CIPAVD,
   ROLE_TI,
+  canViewComplaintReports,
   hasAnyRole,
   hasPermission,
   resolveAccessProfile,
@@ -312,7 +313,7 @@ const SEARCH_SCREEN_CANDIDATES: SearchScreenCandidate[] = [
       'smif',
       'caso',
     ],
-    isAllowed: (user) => hasPermission(user, 'smif_complaints', 'view'),
+    isAllowed: (user) => canViewComplaintReports(user, 'smif_complaints'),
   },
   {
     id: 'complaints-cpca',
@@ -331,7 +332,7 @@ const SEARCH_SCREEN_CANDIDATES: SearchScreenCandidate[] = [
       'denuncias',
       'caso cpca',
     ],
-    isAllowed: (user) => hasPermission(user, 'cpca_cases', 'view'),
+    isAllowed: (user) => canViewComplaintReports(user, 'cpca_cases'),
   },
   {
     id: 'dashboard-cipavd',

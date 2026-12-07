@@ -8,6 +8,7 @@ import { parsePagination } from '../common/pagination';
 import { MailService } from '../mail/mail.service';
 import { buildCpcaApprovalDecisionEmail } from '../mail/templates/cpca-approval-decision-email';
 import {
+  canViewComplaintReports,
   hasAnyRole,
   hasPermission,
   ROLE_COMANDANTE_COMGEP,
@@ -20,6 +21,11 @@ import {
   type CpcaCaseInconsistency,
 } from './cpca-case-inconsistency';
 import { ComplaintSummaryPrivacyService } from './complaint-summary-privacy.service';
+import {
+  inferComplaintType,
+  parseComplaintViolenceTypeFilter,
+  readComplaintViolenceTypes,
+} from './complaint-violence-types';
 import {
   CPCA_SELECTABLE_DETAILED_VIOLENCE_TYPES,
   CreateCpcaCaseDto,
@@ -144,6 +150,7 @@ export type CpcaAiContextCase = {
   status: string;
   complaintType: string;
   detailedViolenceType: string;
+  detailedViolenceTypes: string[];
   procedureType: string;
   procedureCurrentSituation: string;
   reportedAt: string | null;
@@ -496,6 +503,8 @@ export class CpcaService {
     const to = this.parseDateValue(filters.to ?? null);
     const omExpression = Prisma.sql`COALESCE(c."omId", c."localityId", al."diffJson"->>'omId', al."diffJson"->>'localityId')`;
     const caseNumberExpression = Prisma.sql`COALESCE(c."caseNumber", al."diffJson"->>'caseNumber', al."diffJson"->>'caseId', al."entityId")`;
+    const violenceTypeExpression = Prisma.sql`CASE WHEN c."id" IS NOT NULL THEN c."detailedViolenceType" ELSE al."diffJson"->>'detailedViolenceType' END`;
+    const violenceTypesExpression = Prisma.sql`COALESCE(to_jsonb(c."detailedViolenceTypes"), al."diffJson"->'detailedViolenceTypes')`;
     const whereClauses: Prisma.Sql[] = [
       Prisma.sql`al."resource" = ${workflowContext.resource}`,
       Prisma.sql`COALESCE(c."workflowScope"::text, al."diffJson"->>'workflowScope', ${workflowContext.workflowScope}) = ${workflowContext.workflowScope}`,
@@ -527,9 +536,16 @@ export class CpcaService {
         Prisma.sql`COALESCE(c."complaintType"::text, al."diffJson"->>'complaintType') = ${filters.complaintType}`,
       );
     }
-    if (filters.detailedViolenceType) {
+    const violenceTypes = parseComplaintViolenceTypeFilter(
+      filters.detailedViolenceType,
+    );
+    if (violenceTypes.length) {
+      const types = Prisma.join(violenceTypes);
       whereClauses.push(
-        Prisma.sql`COALESCE(c."detailedViolenceType", al."diffJson"->>'detailedViolenceType') = ${filters.detailedViolenceType}`,
+        Prisma.sql`(
+          ${violenceTypeExpression} IN (${types})
+          OR ${violenceTypesExpression} ?| ARRAY[${types}]::text[]
+        )`,
       );
     }
     if (filters.procedureType) {
@@ -591,6 +607,7 @@ export class CpcaService {
         status: string | null;
         complaintType: string | null;
         detailedViolenceType: string | null;
+        detailedViolenceTypes: Prisma.JsonValue | null;
         procedureType: string | null;
       }>
     >(Prisma.sql`
@@ -610,7 +627,8 @@ export class CpcaService {
         om."name" AS "omName",
         COALESCE(c."status"::text, al."diffJson"->>'status') AS "status",
         COALESCE(c."complaintType"::text, al."diffJson"->>'complaintType') AS "complaintType",
-        COALESCE(c."detailedViolenceType", al."diffJson"->>'detailedViolenceType') AS "detailedViolenceType",
+        ${violenceTypeExpression} AS "detailedViolenceType",
+        ${violenceTypesExpression} AS "detailedViolenceTypes",
         COALESCE(c."procedureType"::text, al."diffJson"->>'procedureType') AS "procedureType"
       FROM "AuditLog" al
       LEFT JOIN "User" u
@@ -828,6 +846,7 @@ export class CpcaService {
           procedureType: serialized.procedureType,
           complaintType: serialized.complaintType,
           detailedViolenceType: serialized.detailedViolenceType,
+          detailedViolenceTypes: serialized.detailedViolenceTypes,
           reportedAt: serialized.reportedAt,
           updatedAt: serialized.updatedAt,
           localityId: serialized.localityId,
@@ -871,6 +890,7 @@ export class CpcaService {
           workflowScope: true,
           complaintType: true,
           detailedViolenceType: true,
+          detailedViolenceTypes: true,
           status: true,
           processOpened: true,
           procedureType: true,
@@ -990,6 +1010,7 @@ export class CpcaService {
         victims: true,
         victimAgeRange: true,
         detailedViolenceType: true,
+        detailedViolenceTypes: true,
         om: {
           select: {
             id: true,
@@ -1188,6 +1209,7 @@ export class CpcaService {
         status,
         complaintType: String(item.complaintType ?? ''),
         detailedViolenceType: String(item.detailedViolenceType ?? ''),
+        detailedViolenceTypes: item.detailedViolenceTypes,
         procedureType: String(item.procedureType ?? ''),
         retaliationRisk: Boolean(item.retaliationRisk),
         reportedAt: toDateIso(reportedAt),
@@ -1294,6 +1316,7 @@ export class CpcaService {
       status: string;
       complaintType: string;
       detailedViolenceType: string;
+      detailedViolenceTypes: string[];
       reportedAt: string;
       openDays: number;
       idleDays: number;
@@ -1318,6 +1341,7 @@ export class CpcaService {
       const procedureType = String(item.procedureType ?? '');
       const complaintType = String(item.complaintType ?? '');
       const detailedViolenceType = String(item.detailedViolenceType ?? '');
+      const detailedViolenceTypes = item.detailedViolenceTypes;
 
       const reportStatus = getComplaintReportStatus(item);
       statusCounter.set(reportStatus, (statusCounter.get(reportStatus) ?? 0) + 1);
@@ -1329,11 +1353,8 @@ export class CpcaService {
         complaintType,
         (complaintTypeCounter.get(complaintType) ?? 0) + 1,
       );
-      if (detailedViolenceType) {
-        detailedTypeCounter.set(
-          detailedViolenceType,
-          (detailedTypeCounter.get(detailedViolenceType) ?? 0) + 1,
-        );
+      for (const type of detailedViolenceTypes) {
+        detailedTypeCounter.set(type, (detailedTypeCounter.get(type) ?? 0) + 1);
       }
       if (item.aggressorAgeRange) {
         const key = String(item.aggressorAgeRange);
@@ -1445,6 +1466,7 @@ export class CpcaService {
           status,
           complaintType,
           detailedViolenceType,
+          detailedViolenceTypes,
           reportedAt: item.reportedAt.toISOString(),
           openDays,
           idleDays,
@@ -1611,6 +1633,7 @@ export class CpcaService {
         localityId: true,
         complaintType: true,
         detailedViolenceType: true,
+        detailedViolenceTypes: true,
         incidentFrequency: true,
         victims: true,
         hierarchicalFunctionalRelation: true,
@@ -1678,6 +1701,7 @@ export class CpcaService {
             {
               complaintType,
               detailedViolenceType: item.detailedViolenceType,
+              detailedViolenceTypes: item.detailedViolenceTypes,
               victims: item.victims,
               incidentFrequency: item.incidentFrequency,
               hierarchicalFunctionalRelation:
@@ -1735,6 +1759,7 @@ export class CpcaService {
         status,
         complaintType,
         detailedViolenceType: String(item.detailedViolenceType ?? ''),
+        detailedViolenceTypes: readComplaintViolenceTypes(item),
         procedureType,
         procedureCurrentSituation:
           String(item.procedureCurrentSituation ?? '').trim() ||
@@ -1854,8 +1879,8 @@ export class CpcaService {
     context: ComplaintWorkflowContext,
   ) {
     const canView =
-      hasPermission(user, context.resource, 'view', 'NATIONAL') ||
-      hasPermission(user, context.resource, 'view', 'LOCALITY');
+      canViewComplaintReports(user, context.resource, 'NATIONAL') ||
+      canViewComplaintReports(user, context.resource, 'LOCALITY');
     if (
       !canView ||
       (context.workflowScope === 'SMIF' &&
@@ -2009,7 +2034,16 @@ export class CpcaService {
     context: ComplaintWorkflowContext = CPCA_WORKFLOW_CONTEXT,
   ) {
     const workflowContext = this.resolveContext(context);
-    this.assertSelectableDetailedViolenceType(payload.detailedViolenceType);
+    const detailedViolenceTypes = this.cleanMultiSelect(
+      payload.detailedViolenceTypes === undefined
+        ? payload.detailedViolenceType
+        : payload.detailedViolenceTypes,
+    );
+    this.assertSelectableDetailedViolenceTypes(detailedViolenceTypes);
+    const complaintType =
+      (payload.detailedViolenceTypes !== undefined
+        ? inferComplaintType(detailedViolenceTypes)
+        : undefined) ?? payload.complaintType;
     const constraints = this.getScopeConstraints(user, workflowContext);
     const localityId = await this.resolveTargetLocalityId(
       payload.omId ?? payload.localityId,
@@ -2017,6 +2051,14 @@ export class CpcaService {
       workflowContext,
     );
     const actorId = this.requireUserId(user);
+    const reportedAt = this.resolveRequiredComplaintDate(
+      payload.reportedAt,
+      'reportedAt',
+    );
+    const incidentDate = this.resolveRequiredComplaintDate(
+      payload.incidentDate,
+      'incidentDate',
+    );
     const locality = await this.prisma.om.findUnique({
       where: { id: localityId },
       select: { id: true, code: true },
@@ -2134,7 +2176,7 @@ export class CpcaService {
       : null;
     this.assertIcaConsistency({
       status: hasArchiveResult ? 'ARCHIVED' : status,
-      complaintType: payload.complaintType,
+      complaintType,
       confidentialityTermSigned: payload.confidentialityTermSigned ?? false,
       preliminaryReportGenerated:
         processOpened === false
@@ -2173,18 +2215,14 @@ export class CpcaService {
     const occurrenceForms = primaryVictim.occurrenceForms;
 
     const createData = {
-      complaintType: payload.complaintType,
+      complaintType,
       notifierType: payload.notifierType ?? 'VITIMA',
       status,
       procedureType,
       processOpened,
       processNotOpenedReason,
-      reportedAt:
-        this.parseOptionalIsoDateInput(payload.reportedAt, 'reportedAt') ??
-        new Date(),
-      incidentDate: payload.incidentDate
-        ? this.parseOptionalIsoDateInput(payload.incidentDate, 'incidentDate')
-        : null,
+      reportedAt,
+      incidentDate,
       aggressorRank: this.cleanText(payload.aggressorRank),
       aggressorGender: payload.aggressorGender,
       aggressorAgeRange: this.cleanOptional(payload.aggressorAgeRange),
@@ -2196,7 +2234,11 @@ export class CpcaService {
       notifierRank: notifierProfile.notifierRank,
       notifierGender: notifierProfile.notifierGender,
       notifierAgeRange: notifierProfile.notifierAgeRange,
-      detailedViolenceType: this.cleanOptional(payload.detailedViolenceType),
+      detailedViolenceType: detailedViolenceTypes[0] ?? null,
+      detailedViolenceTypes:
+        payload.detailedViolenceTypes === undefined
+          ? undefined
+          : detailedViolenceTypes,
       harassmentContext: this.cleanOptional(payload.harassmentContext),
       occurrenceLocation: this.cleanOptional(payload.occurrenceLocation),
       incidentFrequency: primaryVictim.incidentFrequency,
@@ -2364,6 +2406,7 @@ export class CpcaService {
         workflowScope: workflowContext.workflowScope,
         complaintType: created.complaintType,
         detailedViolenceType: created.detailedViolenceType,
+        detailedViolenceTypes: readComplaintViolenceTypes(created),
         status: created.status,
         procedureType: created.procedureType,
         reportedAt: created.reportedAt,
@@ -2410,6 +2453,7 @@ export class CpcaService {
         notifierGender: true,
         notifierAgeRange: true,
         detailedViolenceType: true,
+        detailedViolenceTypes: true,
         harassmentContext: true,
         occurrenceLocation: true,
         incidentFrequency: true,
@@ -2490,18 +2534,42 @@ export class CpcaService {
       workflowContext,
     );
 
-    const currentDetailedViolenceType = this.cleanOptional(
-      current.detailedViolenceType,
+    const reportedAt = this.resolveRequiredComplaintDate(
+      payload.reportedAt,
+      'reportedAt',
+      current.reportedAt,
     );
-    const requestedDetailedViolenceType = this.cleanOptional(
-      payload.detailedViolenceType,
+    const incidentDate = this.resolveRequiredComplaintDate(
+      payload.incidentDate,
+      'incidentDate',
+      current.incidentDate,
     );
-    if (
-      payload.detailedViolenceType !== undefined &&
-      requestedDetailedViolenceType !== currentDetailedViolenceType
-    ) {
-      this.assertSelectableDetailedViolenceType(requestedDetailedViolenceType);
+
+    const currentViolenceTypes = readComplaintViolenceTypes(current);
+    const usesViolenceTypesList =
+      payload.detailedViolenceTypes !== undefined ||
+      Boolean(current.detailedViolenceTypes?.length);
+    let requestedViolenceTypes: string[] | undefined;
+    if (payload.detailedViolenceTypes !== undefined) {
+      requestedViolenceTypes = this.cleanMultiSelect(
+        payload.detailedViolenceTypes,
+      );
+    } else if (payload.detailedViolenceType !== undefined) {
+      const requestedType = this.cleanOptional(payload.detailedViolenceType);
+      requestedViolenceTypes =
+        requestedType === currentViolenceTypes[0]
+          ? currentViolenceTypes
+          : this.cleanMultiSelect(requestedType);
     }
+    if (requestedViolenceTypes) {
+      this.assertSelectableDetailedViolenceTypes(
+        requestedViolenceTypes,
+        currentViolenceTypes,
+      );
+    }
+    const inferredComplaintType = usesViolenceTypesList
+      ? inferComplaintType(requestedViolenceTypes ?? currentViolenceTypes)
+      : undefined;
 
     const targetLocalityIdRaw = payload.omId ?? payload.localityId;
     const nextLocalityId = targetLocalityIdRaw
@@ -2547,7 +2615,8 @@ export class CpcaService {
       nextProcedureCurrentSituation,
       nextProcessOpened === true,
     );
-    const nextComplaintType = payload.complaintType ?? current.complaintType;
+    const nextComplaintType =
+      inferredComplaintType ?? payload.complaintType ?? current.complaintType;
     const nextConfidentialityTermSigned =
       payload.confidentialityTermSigned ?? current.confidentialityTermSigned;
     const nextPreliminaryReportGenerated =
@@ -2747,19 +2816,15 @@ export class CpcaService {
       data: {
         om: nextLocalityId ? { connect: { id: nextLocalityId } } : undefined,
         locality: { disconnect: true },
-        complaintType: payload.complaintType,
+        complaintType: inferredComplaintType ?? payload.complaintType,
         notifierType: payload.notifierType,
         status: nextStatus,
         procedureType: nextProcedure,
         processOpened: nextProcessOpened,
         processNotOpenedReason: nextProcessNotOpenedReason,
-        reportedAt:
-          payload.reportedAt !== undefined
-            ? this.parseOptionalIsoDateInput(payload.reportedAt, 'reportedAt')
-            : undefined,
-        incidentDate: payload.incidentDate
-          ? this.parseOptionalIsoDateInput(payload.incidentDate, 'incidentDate')
-          : undefined,
+        reportedAt: payload.reportedAt === undefined ? undefined : reportedAt,
+        incidentDate:
+          payload.incidentDate === undefined ? undefined : incidentDate,
         aggressorRank: payload.aggressorRank
           ? this.cleanText(payload.aggressorRank)
           : undefined,
@@ -2776,10 +2841,12 @@ export class CpcaService {
         notifierRank: notifierProfile.notifierRank,
         notifierGender: notifierProfile.notifierGender,
         notifierAgeRange: notifierProfile.notifierAgeRange,
-        detailedViolenceType:
-          payload.detailedViolenceType !== undefined
-            ? this.cleanOptional(payload.detailedViolenceType)
-            : undefined,
+        detailedViolenceType: requestedViolenceTypes
+          ? (requestedViolenceTypes[0] ?? null)
+          : undefined,
+        detailedViolenceTypes: usesViolenceTypesList
+          ? requestedViolenceTypes
+          : undefined,
         harassmentContext:
           payload.harassmentContext !== undefined
             ? this.cleanOptional(payload.harassmentContext)
@@ -2991,6 +3058,7 @@ export class CpcaService {
         procedureType: finalUpdated.procedureType,
         complaintType: finalUpdated.complaintType,
         detailedViolenceType: finalUpdated.detailedViolenceType,
+        detailedViolenceTypes: readComplaintViolenceTypes(finalUpdated),
         changedFields,
         validationInvalidated: shouldInvalidateValidation,
         validationVersion: finalUpdated.validationVersion,
@@ -3100,6 +3168,7 @@ export class CpcaService {
         procedureType: updated.procedureType,
         complaintType: updated.complaintType,
         detailedViolenceType: updated.detailedViolenceType,
+        detailedViolenceTypes: readComplaintViolenceTypes(updated),
         validationVersion: updated.validationVersion,
         validatedAt,
         validatedById: actorId,
@@ -3132,6 +3201,8 @@ export class CpcaService {
         complaintType: true,
         status: true,
         procedureType: true,
+        detailedViolenceType: true,
+        detailedViolenceTypes: true,
       },
     });
     if (!current) throwError('NOT_FOUND');
@@ -3160,6 +3231,8 @@ export class CpcaService {
         caseNumber: current.caseNumber,
         workflowScope: workflowContext.workflowScope,
         complaintType: current.complaintType,
+        detailedViolenceType: current.detailedViolenceType,
+        detailedViolenceTypes: readComplaintViolenceTypes(current),
         status: current.status,
         procedureType: current.procedureType,
       },
@@ -3907,6 +3980,7 @@ export class CpcaService {
     status: string | null;
     complaintType: string | null;
     detailedViolenceType: string | null;
+    detailedViolenceTypes: Prisma.JsonValue | null;
     procedureType: string | null;
   }) {
     const diffJson = this.toRecord(row.diffJson);
@@ -3930,6 +4004,7 @@ export class CpcaService {
         status: row.status,
         complaintType: row.complaintType,
         detailedViolenceType: row.detailedViolenceType,
+        detailedViolenceTypes: readComplaintViolenceTypes(row),
         procedureType: row.procedureType,
       },
       om: row.omId
@@ -3959,8 +4034,11 @@ export class CpcaService {
 
     if (action === 'create') {
       return COMPLAINT_HISTORY_CREATE_FIELDS.flatMap((field) => {
-        const value = diffJson?.[field];
-        if (value === undefined || value === null || value === '') return [];
+        const value =
+          field === 'detailedViolenceType'
+            ? readComplaintViolenceTypes(diffJson ?? {})
+            : diffJson?.[field];
+        if (this.isEmptyHistoryValue(value)) return [];
         return [
           {
             field,
@@ -3974,8 +4052,11 @@ export class CpcaService {
 
     if (action === 'delete') {
       return COMPLAINT_HISTORY_CREATE_FIELDS.flatMap((field) => {
-        const value = diffJson?.[field];
-        if (value === undefined || value === null || value === '') return [];
+        const value =
+          field === 'detailedViolenceType'
+            ? readComplaintViolenceTypes(diffJson ?? {})
+            : diffJson?.[field];
+        if (this.isEmptyHistoryValue(value)) return [];
         return [
           {
             field,
@@ -4122,8 +4203,11 @@ export class CpcaService {
 
   private buildComplaintCaseInsertedFields(item: Record<string, unknown>) {
     return COMPLAINT_HISTORY_CREATE_FIELDS.flatMap((field) => {
-      const value = item[field];
-      if (value === undefined || value === null || value === '') return [];
+      const value =
+        field === 'detailedViolenceType'
+          ? readComplaintViolenceTypes(item)
+          : item[field];
+      if (this.isEmptyHistoryValue(value)) return [];
       return [
         {
           field,
@@ -4142,8 +4226,14 @@ export class CpcaService {
     return Object.keys(COMPLAINT_HISTORY_FIELD_LABELS)
       .filter((field) => field !== 'caseNumber')
       .flatMap((field) => {
-        const previous = this.normalizeAuditComparableValue(current[field]);
-        const next = this.normalizeAuditComparableValue(updated[field]);
+        const previous =
+          field === 'detailedViolenceType'
+            ? readComplaintViolenceTypes(current)
+            : this.normalizeAuditComparableValue(current[field]);
+        const next =
+          field === 'detailedViolenceType'
+            ? readComplaintViolenceTypes(updated)
+            : this.normalizeAuditComparableValue(updated[field]);
         if (this.historyValuesEqual(previous, next)) return [];
         const previousIsEmpty = this.isEmptyHistoryValue(previous);
         const nextIsEmpty = this.isEmptyHistoryValue(next);
@@ -4267,8 +4357,16 @@ export class CpcaService {
       andConditions.push(getComplaintStatusFilter(filters.status));
     }
     if (filters.complaintType) where.complaintType = filters.complaintType;
-    if (filters.detailedViolenceType) {
-      where.detailedViolenceType = filters.detailedViolenceType;
+    const violenceTypes = parseComplaintViolenceTypeFilter(
+      filters.detailedViolenceType,
+    );
+    if (violenceTypes.length) {
+      andConditions.push({
+        OR: [
+          { detailedViolenceType: { in: violenceTypes } },
+          { detailedViolenceTypes: { hasSome: violenceTypes } },
+        ],
+      });
     }
     if (filters.procedureType) where.procedureType = filters.procedureType;
     if (context.workflowScope === 'CPCA') {
@@ -5357,6 +5455,7 @@ export class CpcaService {
       item.status,
       item.complaintType,
       item.detailedViolenceType,
+      ...item.detailedViolenceTypes,
       item.procedureType,
       item.procedureCurrentSituation,
       ...item.inconsistencyCodes,
@@ -5373,6 +5472,7 @@ export class CpcaService {
     const procedureType = String(item?.procedureType ?? 'NOT_DEFINED');
     return {
       ...item,
+      detailedViolenceTypes: readComplaintViolenceTypes(item),
       victims: readComplaintVictims(item),
       processOpened:
         item?.processOpened ?? (procedureType !== 'NOT_DEFINED' ? true : null),
@@ -5448,13 +5548,16 @@ export class CpcaService {
     return normalized || null;
   }
 
-  private assertSelectableDetailedViolenceType(
-    value: string | null | undefined,
+  private assertSelectableDetailedViolenceTypes(
+    types: string[],
+    existingTypes: string[] = [],
   ) {
-    const normalized = this.cleanOptional(value);
     if (
-      normalized &&
-      !CPCA_SELECTABLE_DETAILED_VIOLENCE_TYPE_SET.has(normalized)
+      types.some(
+        (type) =>
+          !CPCA_SELECTABLE_DETAILED_VIOLENCE_TYPE_SET.has(type) &&
+          !existingTypes.includes(type),
+      )
     ) {
       throwError('VALIDATION_ERROR', {
         field: 'detailedViolenceType',
@@ -5598,6 +5701,27 @@ export class CpcaService {
     }
 
     return parsed;
+  }
+
+  private resolveRequiredComplaintDate(
+    value: string | null | undefined,
+    field: 'reportedAt' | 'incidentDate',
+    current?: Date | null,
+  ) {
+    const date =
+      value === undefined
+        ? current
+        : this.parseOptionalIsoDateInput(value, field);
+    if (!date) {
+      throwError('VALIDATION_ERROR', {
+        field,
+        reason:
+          field === 'reportedAt'
+            ? 'COMPLAINT_REPORTED_AT_REQUIRED'
+            : 'COMPLAINT_INCIDENT_DATE_REQUIRED',
+      });
+    }
+    return date;
   }
 
   private daysBetween(start: Date, end: Date) {

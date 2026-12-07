@@ -69,6 +69,17 @@ export function hasPermission(
   });
 }
 
+export function canViewComplaintReports(
+  user: RbacUser | undefined,
+  resource: 'cpca_cases' | 'smif_complaints',
+  scope?: PermissionScope,
+) {
+  return (
+    !hasRole(user, ROLE_COORDENACAO_CIPAVD) &&
+    hasPermission(user, resource, 'view', scope)
+  );
+}
+
 export function hasAnyPermission(
   user: RbacUser | undefined,
   requirements: Array<{

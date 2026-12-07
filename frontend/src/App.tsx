@@ -54,6 +54,7 @@ import { PageEntryGate } from "./components/states/PageEntryGate";
 import {
   hasAnyRole,
   canAccessAdministration,
+  canViewComplaintReports,
   resolveHomePath,
   ROLE_COMGEP,
   ROLE_COORDENACAO_CIPAVD,
@@ -297,7 +298,9 @@ function App() {
                   path="/smif-complaints"
                   element={
                     <RequireRoleAccess
-                      allow={(user) => can(user, "smif_complaints", "view")}
+                      allow={(user) =>
+                        canViewComplaintReports(user, "smif_complaints")
+                      }
                     >
                       <SmifComplaintsPage />
                     </RequireRoleAccess>
@@ -308,8 +311,8 @@ function App() {
                   element={
                     <RequireRoleAccess
                       allow={(user) =>
-                        can(user, "cpca_cases", "view") ||
-                        can(user, "smif_complaints", "view")
+                        canViewComplaintReports(user, "cpca_cases") ||
+                        canViewComplaintReports(user, "smif_complaints")
                       }
                     >
                       <ComplaintsPage />

@@ -1,9 +1,12 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PERMISSION_METADATA_KEY } from './require-permission.decorator';
+import {
+  EXCLUDED_ROLES_METADATA_KEY,
+  PERMISSION_METADATA_KEY,
+} from './require-permission.decorator';
 import { RbacService } from './rbac.service';
 import { throwError } from '../common/http-error';
-import { normalizeRoleName, ROLE_TI } from './role-access';
+import { hasAnyRole, normalizeRoleName, ROLE_TI } from './role-access';
 
 @Injectable()
 export class RbacGuard implements CanActivate {
@@ -35,6 +38,14 @@ export class RbacGuard implements CanActivate {
       requestedRoleId || undefined,
     );
     request.rbacUser = access;
+
+    const excludedRoles = this.reflector.getAllAndOverride<string[]>(
+      EXCLUDED_ROLES_METADATA_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (excludedRoles && hasAnyRole(access, excludedRoles)) {
+      throwError('RBAC_FORBIDDEN');
+    }
 
     if (!requirement) {
       return true;

@@ -70,6 +70,8 @@ export const CPCA_DETAILED_VIOLENCE_TYPES = [
   'VIOLACAO_SEXUAL_MEDIANTE_FRAUDE',
   'ESTUPRO',
 ] as const;
+export type CpcaDetailedViolenceType =
+  (typeof CPCA_DETAILED_VIOLENCE_TYPES)[number];
 export const CPCA_SELECTABLE_DETAILED_VIOLENCE_TYPES = [
   'ASSEDIO_MORAL',
   'ASSEDIO_SEXUAL',
@@ -263,13 +265,11 @@ export class CreateCpcaCaseDto {
   @MaxLength(4000)
   processNotOpenedReason?: string;
 
-  @IsOptional()
-  @IsISO8601()
-  incidentDate?: string;
+  @IsISO8601({ strict: true })
+  incidentDate: string;
 
-  @IsOptional()
-  @IsISO8601()
-  reportedAt?: string;
+  @IsISO8601({ strict: true })
+  reportedAt: string;
 
   @IsString()
   @MaxLength(120)
@@ -312,7 +312,13 @@ export class CreateCpcaCaseDto {
 
   @IsOptional()
   @IsIn(CPCA_DETAILED_VIOLENCE_TYPES)
-  detailedViolenceType?: (typeof CPCA_DETAILED_VIOLENCE_TYPES)[number];
+  detailedViolenceType?: CpcaDetailedViolenceType;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(CPCA_DETAILED_VIOLENCE_TYPES, { each: true })
+  detailedViolenceTypes?: CpcaDetailedViolenceType[];
 
   @IsOptional()
   @IsIn(CPCA_HARASSMENT_CONTEXTS)

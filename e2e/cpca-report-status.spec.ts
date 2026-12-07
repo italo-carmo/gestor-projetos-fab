@@ -16,6 +16,7 @@ function report(
     locality: { id: "om", code: "OM", name: "Organização" },
     complaintType: "MORAL",
     detailedViolenceType: "ASSEDIO_MORAL",
+    detailedViolenceTypes: [] as string[],
     notifierType: "VITIMA",
     aggressorRank: "CAPITAO",
     aggressorGender: "MASCULINO",
@@ -62,6 +63,9 @@ async function setup(
     const url = new URL(request.url());
     const path = url.pathname;
     const filter = url.searchParams.get("status");
+    const natureFilter = url.searchParams
+      .get("detailedViolenceType")
+      ?.split(",");
     const incidentYear = url.searchParams.get("incidentYear");
     const reportedYear = url.searchParams.get("reportedYear");
     let body: unknown = { items: [], total: 0 };
@@ -106,6 +110,13 @@ async function setup(
         const filteredRows = rows.filter(
           (row) =>
             (!filter || statusOf(row) === filter) &&
+            (!natureFilter ||
+              natureFilter.some((type) =>
+                (row.detailedViolenceTypes.length
+                  ? row.detailedViolenceTypes
+                  : [row.detailedViolenceType]
+                ).includes(type),
+              )) &&
             (!incidentYear || row.incidentDate?.slice(0, 4) === incidentYear) &&
             (!reportedYear || row.reportedAt.slice(0, 4) === reportedYear),
         );
@@ -189,6 +200,115 @@ test("CPCA: carrega o histórico ao expandir a seção", async ({ page }) => {
 });
 
 for (const scope of ["CPCA", "SMIF"]) {
+  test(`${scope}: exige as datas da notificação e do fato ao salvar`, async ({
+    page,
+  }) => {
+    const { writes } = await setup(page, scope, [
+      report("SEM-DATA", "RECEIVED", null),
+    ]);
+    await page.goto(`/cpca-cases${scope === "SMIF" ? "?scope=SMIF" : ""}`);
+    await page.getByRole("button", { name: /^SEM-DATA / }).click();
+    const drawer = page.locator(".MuiDrawer-paperAnchorRight");
+    const reportedAt = drawer.getByLabel(/Data da notificação/);
+    const incidentDate = drawer.getByLabel(/Data do fato/);
+    const save = drawer.getByRole("button", {
+      name: "Salvar alterações",
+      exact: true,
+    });
+
+    await expect(reportedAt).toHaveValue("2026-11-10");
+    await reportedAt.fill("");
+    await drawer
+      .getByRole("button", { name: /2\) Acolhimento e proteção/ })
+      .click();
+    await save.click();
+    await expect(reportedAt).toHaveAttribute("required", "");
+    await expect(reportedAt).toHaveAttribute("aria-invalid", "true");
+    expect(writes).toHaveLength(0);
+
+    await reportedAt.fill("2026-11-10");
+    await save.click();
+    await expect(incidentDate).toHaveAttribute("required", "");
+    await expect(incidentDate).toHaveAttribute("aria-invalid", "true");
+    expect(writes).toHaveLength(0);
+
+    await incidentDate.fill("2026-11-09");
+    await save.click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toMatchObject({
+      reportedAt: "2026-11-10",
+      incidentDate: "2026-11-09",
+    });
+  });
+
+  test(`${scope}: salva várias naturezas e filtra por qualquer uma das selecionadas`, async ({
+    page,
+  }) => {
+    const { writes } = await setup(page, scope, [
+      report("MULTIPLO", "INVESTIGATION"),
+      {
+        ...report("OUTRO", "RECEIVED"),
+        detailedViolenceType: "VIOLENCIA_DOMESTICA_FISICA",
+      },
+      {
+        ...report("FORA-DO-FILTRO", "RECEIVED"),
+        detailedViolenceType: "VIOLENCIA_DOMESTICA_MORAL",
+      },
+    ]);
+    await page.goto(`/cpca-cases${scope === "SMIF" ? "?scope=SMIF" : ""}`);
+    const multipleRow = page.getByRole("button", { name: /^MULTIPLO / });
+    const drawer = page.locator(".MuiDrawer-paperAnchorRight");
+    const nature = drawer.getByRole("combobox", {
+      name: /^Natureza do Relato(?:\s|$)/,
+    });
+    const discrimination = page.getByRole("option", {
+      name: "Discriminação",
+      exact: true,
+    });
+
+    await multipleRow.click();
+    await expect(nature).toHaveText("Assédio Moral");
+    await nature.click();
+    await discrimination.click();
+    await expect(discrimination).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
+    await drawer
+      .getByRole("button", { name: "Salvar alterações", exact: true })
+      .click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0].detailedViolenceTypes).toEqual([
+      "ASSEDIO_MORAL",
+      "DISCRIMINACAO",
+    ]);
+    await drawer.getByRole("button", { name: "Fechar", exact: true }).click();
+    await expect(multipleRow).toContainText("Assédio Moral, Discriminação");
+
+    await multipleRow.click();
+    await expect(nature).toHaveText("Assédio Moral, Discriminação");
+    await drawer.getByRole("button", { name: "Fechar", exact: true }).click();
+    await expect(drawer).toBeHidden();
+
+    await page
+      .getByRole("combobox", { name: "Natureza do Relato", exact: true })
+      .click();
+    await discrimination.click();
+    await page
+      .getByRole("option", {
+        name: "Violência doméstica - Física",
+        exact: true,
+      })
+      .click();
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(
+      /detailedViolenceType=DISCRIMINACAO%2CVIOLENCIA_DOMESTICA_FISICA/,
+    );
+    await expect(multipleRow).toBeVisible();
+    await expect(page.getByText("OUTRO", { exact: true })).toBeVisible();
+    await expect(page.getByText("FORA-DO-FILTRO", { exact: true })).toHaveCount(
+      0,
+    );
+  });
+
   test(`${scope}: combina os anos do fato e da notificação e conta todos os resultados`, async ({
     page,
   }) => {
@@ -517,7 +637,12 @@ test("CPCA permite concluir a sindicância e o procedimento posterior antes do p
   };
 
   await select("OM", /Organização/);
+  await drawer.getByLabel(/Data do fato/).fill("2026-11-09");
   await select("Natureza do Relato", "Assédio Moral");
+  await page
+    .getByRole("option", { name: "Discriminação", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
   await select(/^Posto\/grad\. acusado/, "CAPITAO");
   await drawer
     .getByRole("region", { name: "Vítima 1", exact: true })
@@ -554,6 +679,7 @@ test("CPCA permite concluir a sindicância e o procedimento posterior antes do p
     .click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toMatchObject({
+    detailedViolenceTypes: ["ASSEDIO_MORAL", "DISCRIMINACAO"],
     procedureType: "SINDICANCIA",
     status: "CONCLUDED",
     subsequentProcedureType: "IPM",

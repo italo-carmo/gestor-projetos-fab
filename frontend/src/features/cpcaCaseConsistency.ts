@@ -1,3 +1,5 @@
+import { readComplaintViolenceTypes } from "./complaintViolenceTypes";
+
 export type CpcaCaseInconsistency = {
   code: string;
   badgeLabel: string;
@@ -12,6 +14,7 @@ type MinimalCpcaCase = {
   victims?: unknown;
   complaintType?: string | null;
   detailedViolenceType?: string | null;
+  detailedViolenceTypes?: string[] | null;
   incidentFrequency?: string | null;
   hierarchicalFunctionalRelation?: string | null;
   reportedAt?: string | null;
@@ -118,9 +121,9 @@ export function getCpcaCaseInconsistencies(
   const complaintType = String(item.complaintType ?? "")
     .trim()
     .toUpperCase();
-  const detailedViolenceType = String(item.detailedViolenceType ?? "")
-    .trim()
-    .toUpperCase();
+  const hasMoralHarassment = readComplaintViolenceTypes(item).some(
+    (type) => type.trim().toUpperCase() === "ASSEDIO_MORAL",
+  );
   const incidentFrequency = String(item.incidentFrequency ?? "")
     .trim()
     .toUpperCase();
@@ -165,10 +168,7 @@ export function getCpcaCaseInconsistencies(
     });
   }
 
-  if (
-    detailedViolenceType === "ASSEDIO_MORAL" &&
-    incidentFrequency === "UMA_VEZ"
-  ) {
+  if (hasMoralHarassment && incidentFrequency === "UMA_VEZ") {
     inconsistencies.push({
       code: "ICA_25_26",
       badgeLabel: "Art. 25/26",

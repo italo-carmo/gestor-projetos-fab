@@ -36,7 +36,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { hasAnyRole, ROLE_TI } from "../app/roleAccess";
+import {
+  canViewComplaintReports,
+  hasAnyRole,
+  ROLE_TI,
+} from "../app/roleAccess";
 import {
   useCpcaCaseLocalityOptions,
   useCpcaCaseStats,
@@ -49,6 +53,7 @@ import {
   getComplaintReportStatus,
   getComplaintStatusLabel,
 } from "../features/complaintStatus";
+import { readComplaintViolenceTypes } from "../features/complaintViolenceTypes";
 
 const STATUS_LABELS: Record<string, string> = {
   RECEIVED: "Em apuração",
@@ -272,6 +277,7 @@ export function CpcaStatsPage() {
   const [kpiDetail, setKpiDetail] = useState<CpcaKpiDetailState>(null);
   const [kpiDetailSearch, setKpiDetailSearch] = useState("");
   const localitiesQuery = useCpcaCaseLocalityOptions();
+  const canViewReports = canViewComplaintReports(me, "cpca_cases");
 
   const localityId = params.get("localityId") ?? "";
   const [from, setFrom] = useState("");
@@ -409,6 +415,7 @@ export function CpcaStatsPage() {
     status: string;
     complaintType: string;
     detailedViolenceType?: string;
+    detailedViolenceTypes?: string[];
     openDays: number;
     idleDays: number;
     retaliationRisk: boolean;
@@ -588,7 +595,7 @@ export function CpcaStatsPage() {
             item?.localityName,
             item?.status,
             item?.complaintType,
-            item?.detailedViolenceType,
+            ...readComplaintViolenceTypes(item),
             item?.procedureType,
           ].join(" "),
         ).includes(normalizedKpiSearch),
@@ -607,9 +614,11 @@ export function CpcaStatsPage() {
   const getProcedureLabel = (procedure: string | null | undefined) =>
     PROCEDURE_LABELS[String(procedure ?? "")] ?? String(procedure ?? "-");
   const getTypeLabel = (item: any) =>
-    DETAILED_VIOLENCE_TYPE_LABELS[String(item?.detailedViolenceType ?? "")] ??
-    COMPLAINT_TYPE_LABELS[String(item?.complaintType ?? "")] ??
-    String(item?.detailedViolenceType ?? item?.complaintType ?? "-");
+    readComplaintViolenceTypes(item)
+      .map((type) => DETAILED_VIOLENCE_TYPE_LABELS[type] ?? type)
+      .join(", ") ||
+    (COMPLAINT_TYPE_LABELS[String(item.complaintType ?? "")] ??
+      String(item.complaintType ?? "-"));
 
   const openChartDetail = (kind: CpcaChartDetailKind, item: any) => {
     if (!item) return;
@@ -634,7 +643,7 @@ export function CpcaStatsPage() {
     openAging:
       "Este item simboliza a concentração de casos ainda abertos por faixa de tempo em aberto.",
     violenceType:
-      "Este item simboliza a incidência de cada Natureza do Relato no recorte atual.",
+      "Conta os reportes que incluem esta natureza. Um reporte pode aparecer em mais de uma categoria.",
     aggressorAge:
       "Este item simboliza quantos reportes possuem acusado nesta faixa etária no recorte atual.",
     victimAge:
@@ -667,9 +676,8 @@ export function CpcaStatsPage() {
             );
           }
           if (chartDetail.kind === "violenceType") {
-            return (
-              String(item.detailedViolenceType ?? "") ===
-              String(chartDetail.item?.detailedViolenceType ?? "")
+            return readComplaintViolenceTypes(item).includes(
+              String(chartDetail.item?.detailedViolenceType ?? ""),
             );
           }
           return false;
@@ -725,9 +733,11 @@ export function CpcaStatsPage() {
             OM para apoio ao comando.
           </Typography>
         </Box>
-        <Button component={Link} to="/cpca-cases" variant="outlined">
-          Abrir reportes
-        </Button>
+        {canViewReports && (
+          <Button component={Link} to="/cpca-cases" variant="outlined">
+            Abrir reportes
+          </Button>
+        )}
       </Box>
 
       <Card sx={{ mb: 2 }}>
@@ -1757,11 +1767,15 @@ export function CpcaStatsPage() {
                     {criticalOpenCases.slice(0, 10).map((item) => (
                       <TableRow key={item.caseId} hover>
                         <TableCell>
-                          <Link
-                            to={`/cpca-cases?q=${encodeURIComponent(item.caseNumber)}`}
-                          >
-                            {item.caseNumber}
-                          </Link>
+                          {canViewReports ? (
+                            <Link
+                              to={`/cpca-cases?q=${encodeURIComponent(item.caseNumber)}`}
+                            >
+                              {item.caseNumber}
+                            </Link>
+                          ) : (
+                            item.caseNumber
+                          )}
                         </TableCell>
                         <TableCell>
                           {item.localityCode || item.localityName || "—"}
@@ -1769,14 +1783,7 @@ export function CpcaStatsPage() {
                         <TableCell>
                           {STATUS_LABELS[item.status] ?? item.status}
                         </TableCell>
-                        <TableCell>
-                          {DETAILED_VIOLENCE_TYPE_LABELS[
-                            item.detailedViolenceType ?? ""
-                          ] ??
-                            COMPLAINT_TYPE_LABELS[item.complaintType] ??
-                            item.detailedViolenceType ??
-                            item.complaintType}
-                        </TableCell>
+                        <TableCell>{getTypeLabel(item)}</TableCell>
                         <TableCell align="right">{item.openDays}</TableCell>
                         <TableCell align="right">{item.idleDays}</TableCell>
                         <TableCell align="right">
@@ -1893,15 +1900,17 @@ export function CpcaStatsPage() {
                           </Typography>
                         ) : null}
                       </Box>
-                      <Button
-                        size="small"
-                        variant="text"
-                        onClick={() =>
-                          openKpiCase(String(item.caseNumber ?? ""))
-                        }
-                      >
-                        Abrir reporte
-                      </Button>
+                      {canViewReports && (
+                        <Button
+                          size="small"
+                          variant="text"
+                          onClick={() =>
+                            openKpiCase(String(item.caseNumber ?? ""))
+                          }
+                        >
+                          Abrir reporte
+                        </Button>
+                      )}
                     </Stack>
                   </CardContent>
                 </Card>
@@ -1910,9 +1919,11 @@ export function CpcaStatsPage() {
           )}
         </DialogContent>
         <DialogActions>
-          <Button variant="outlined" onClick={openCpcaCasesPanel}>
-            Abrir painel de reportes
-          </Button>
+          {canViewReports && (
+            <Button variant="outlined" onClick={openCpcaCasesPanel}>
+              Abrir painel de reportes
+            </Button>
+          )}
           <Button onClick={() => setKpiDetail(null)}>Fechar</Button>
         </DialogActions>
       </Dialog>
@@ -1998,14 +2009,16 @@ export function CpcaStatsPage() {
                               {item.openDays} dias em aberto
                             </Typography>
                           </Box>
-                          <Button
-                            component={Link}
-                            to={`/cpca-cases?q=${encodeURIComponent(item.caseNumber)}`}
-                            size="small"
-                            variant="text"
-                          >
-                            Abrir reporte
-                          </Button>
+                          {canViewReports && (
+                            <Button
+                              component={Link}
+                              to={`/cpca-cases?q=${encodeURIComponent(item.caseNumber)}`}
+                              size="small"
+                              variant="text"
+                            >
+                              Abrir reporte
+                            </Button>
+                          )}
                         </Stack>
                       </CardContent>
                     </Card>
@@ -2016,7 +2029,7 @@ export function CpcaStatsPage() {
           )}
         </DialogContent>
         <DialogActions>
-          {canFilterOpenCases ? (
+          {canViewReports && canFilterOpenCases ? (
             <Button variant="outlined" onClick={openCpcaCasesFromDetail}>
               Abrir reportes filtrados
             </Button>

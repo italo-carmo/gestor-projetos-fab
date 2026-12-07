@@ -115,6 +115,8 @@ describe('CpcaService summary privacy enforcement', () => {
     await expectReason(
       service.create(
         {
+          reportedAt: '2026-11-10',
+          incidentDate: '2026-11-09',
           complaintType: 'MORAL',
           aggressorRank: '1S',
           aggressorGender: 'MASCULINO',
@@ -147,6 +149,8 @@ describe('CpcaService summary privacy enforcement', () => {
       caseNumber: 'CPCA-2026-BACG-00001',
       workflowScope: 'CPCA',
       complaintType: 'MORAL',
+      reportedAt: new Date('2026-11-10T12:00:00Z'),
+      incidentDate: new Date('2026-11-09T12:00:00Z'),
       evidenceSummary: null,
       victimIsNotifier: true,
       victimRank: '2S',
@@ -221,6 +225,8 @@ describe('CpcaService summary privacy enforcement', () => {
       caseNumber: 'CPCA-2026-BACG-00001',
       workflowScope: 'CPCA',
       complaintType: 'MORAL',
+      reportedAt: new Date('2026-11-10T12:00:00Z'),
+      incidentDate: new Date('2026-11-09T12:00:00Z'),
       evidenceSummary: 'CAP entrou em contato com a comissão.',
       victimIsNotifier: true,
       victimRank: '2S',

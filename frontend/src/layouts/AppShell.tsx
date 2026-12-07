@@ -57,6 +57,7 @@ import { useDebounce } from "../app/useDebounce";
 import { can } from "../app/rbac";
 import {
   canAccessAdministration,
+  canViewComplaintReports,
   canonicalRoleName,
   hasAnyRole,
   normalizeRoleName,
@@ -491,7 +492,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
     if (item.to === "/cpca-cases") {
       return (
-        can(me, "cpca_cases", "view") || can(me, "smif_complaints", "view")
+        canViewComplaintReports(me, "cpca_cases") ||
+        canViewComplaintReports(me, "smif_complaints")
       );
     }
     if (item.to === "/cpca-commission") {

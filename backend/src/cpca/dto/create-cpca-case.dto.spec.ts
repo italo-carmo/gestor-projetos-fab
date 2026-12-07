@@ -17,6 +17,8 @@ describe('vítimas do reporte', () => {
     aggressorGender: 'MASCULINO',
     victimRank: '2S',
     victimGender: 'FEMININO',
+    reportedAt: '2026-11-10',
+    incidentDate: '2026-11-09',
   };
   const victim = {
     id: 'v1',
@@ -105,6 +107,38 @@ describe('vítimas do reporte', () => {
       ).rejects.toThrow();
     },
   );
+});
+
+describe('datas do reporte', () => {
+  const dates = { reportedAt: '2026-11-10', incidentDate: '2026-11-09' };
+
+  it('exige ambas as datas ao criar o reporte', async () => {
+    const errors = await validate(new CreateCpcaCaseDto());
+    expect(errors.map((error) => error.property)).toEqual(
+      expect.arrayContaining(['reportedAt', 'incidentDate']),
+    );
+  });
+
+  it.each([CreateCpcaCaseDto, UpdateCpcaCaseDto])(
+    'rejeita datas vazias ou inválidas em %p',
+    async (Dto) => {
+      const dto = plainToInstance(Dto, {
+        reportedAt: null,
+        incidentDate: '2026-02-30',
+      });
+      const errors = await validate(dto);
+      expect(errors.map((error) => error.property)).toEqual(
+        expect.arrayContaining(['reportedAt', 'incidentDate']),
+      );
+    },
+  );
+
+  it('aceita datas válidas e permite omiti-las na edição parcial', async () => {
+    expect(await validate(plainToInstance(UpdateCpcaCaseDto, dates))).toEqual(
+      [],
+    );
+    expect(await validate(new UpdateCpcaCaseDto())).toEqual([]);
+  });
 });
 
 describe('CPCA_DETAILED_VIOLENCE_TYPES', () => {

@@ -19,6 +19,8 @@ const REASON_MESSAGES: Record<string, string> = {
     "Selecione o procedimento apuratório aberto.",
   PROCESS_OPENED_REQUIRES_START_DATE:
     "Informe a data de início do procedimento.",
+  COMPLAINT_REPORTED_AT_REQUIRED: "Informe a data da notificação.",
+  COMPLAINT_INCIDENT_DATE_REQUIRED: "Informe a data do fato.",
   AT_LEAST_ONE_VICTIM_REQUIRED:
     "O reporte deve conter pelo menos uma vítima.",
   VICTIM_RANK_REQUIRED:
@@ -30,7 +32,7 @@ const REASON_MESSAGES: Record<string, string> = {
   INVALID_VICTIM_RECORD:
     "Revise os dados das vítimas do reporte.",
   DETAILED_VIOLENCE_TYPE_NOT_SELECTABLE:
-    "Selecione uma das opções disponíveis em Natureza do Relato.",
+    "Selecione apenas as opções disponíveis em Natureza do Relato.",
   SEPARATION_APPLIED_REQUIRES_EVALUATION:
     "Marque que a separação foi avaliada antes de aplicá-la.",
   CONTRACTOR_REFERRAL_REQUIRES_OUTSOURCED_FLAG:

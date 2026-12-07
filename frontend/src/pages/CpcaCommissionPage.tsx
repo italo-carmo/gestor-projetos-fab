@@ -59,8 +59,12 @@ import {
   useUpdateCpcaCommissionCoverage,
 } from "../api/hooks";
 import { parseApiError } from "../app/apiErrors";
-import { can } from "../app/rbac";
-import { hasAnyRole, ROLE_COMGEP, ROLE_TI } from "../app/roleAccess";
+import {
+  canViewComplaintReports,
+  hasAnyRole,
+  ROLE_COMGEP,
+  ROLE_TI,
+} from "../app/roleAccess";
 import { useToast } from "../app/toast";
 import { ConfirmDialog } from "../components/dialogs/ConfirmDialog";
 import { EmptyState } from "../components/states/EmptyState";
@@ -317,21 +321,22 @@ export function CpcaCommissionPage() {
     checklistLocalityId,
     Boolean(me?.id) && Boolean(checklistLocalityId),
   );
+  const canViewCpcaReports = canViewComplaintReports(me, "cpca_cases");
+  const canViewSmifReports = canViewComplaintReports(me, "smif_complaints");
+  const canViewReports = canViewCpcaReports || canViewSmifReports;
   const cpcaPendingSummaryQuery = useCpcaCasePendingSummary(
     {
       localityId: checklistLocalityId || undefined,
       pageSize: "all",
     },
-    Boolean(me?.id) && Boolean(checklistLocalityId),
+    canViewCpcaReports && Boolean(checklistLocalityId),
   );
   const smifPendingSummaryQuery = useSmifComplaintPendingSummary(
     {
       localityId: checklistLocalityId || undefined,
       pageSize: "all",
     },
-    Boolean(me?.id) &&
-      Boolean(checklistLocalityId) &&
-      can(me, "smif_complaints", "view"),
+    canViewSmifReports && Boolean(checklistLocalityId),
   );
 
   const assignPresidentMutation = useAssignCpcaPresident();
@@ -442,10 +447,13 @@ export function CpcaCommissionPage() {
   }, [isApprover, locality?.id, selectedLocalityId]);
 
   useEffect(() => {
-    if (activeTab === "presidencia" && !canManagePresidentFlow) {
+    if (
+      (activeTab === "presidencia" && !canManagePresidentFlow) ||
+      (activeTab === "pendencias" && !canViewReports)
+    ) {
       setActiveTab("resumo");
     }
-  }, [activeTab, canManagePresidentFlow]);
+  }, [activeTab, canManagePresidentFlow, canViewReports]);
 
   useEffect(() => {
     setManagedLocalityIds((coverageDraftSource ?? []).map((item) => item.id));
@@ -1054,7 +1062,7 @@ export function CpcaCommissionPage() {
               <Tab value="checklist" label="Checklist" />
               <Tab value="cobertura" label="Cobertura" />
               <Tab value="membros" label="Membros" />
-              <Tab value="pendencias" label="Pendências" />
+              {canViewReports && <Tab value="pendencias" label="Pendências" />}
               {canManagePresidentFlow ? (
                 <Tab value="presidencia" label="Presidência" />
               ) : null}
@@ -1171,29 +1179,31 @@ export function CpcaCommissionPage() {
                       </Typography>
                     </Box>
 
-                    <Box
-                      sx={{
-                        p: 1.5,
-                        border: "1px solid",
-                        borderColor: "divider",
-                        borderRadius: 1.5,
-                        bgcolor: "background.default",
-                      }}
-                    >
-                      <Typography variant="caption" color="text.secondary">
-                        Reportes
-                      </Typography>
-                      <Typography
-                        variant="body2"
-                        fontWeight={800}
-                        sx={{ mt: 0.75 }}
+                    {canViewReports && (
+                      <Box
+                        sx={{
+                          p: 1.5,
+                          border: "1px solid",
+                          borderColor: "divider",
+                          borderRadius: 1.5,
+                          bgcolor: "background.default",
+                        }}
                       >
-                        {commissionPendingBadge?.label ?? "Sem pendências"}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Pendências da OM selecionada
-                      </Typography>
-                    </Box>
+                        <Typography variant="caption" color="text.secondary">
+                          Reportes
+                        </Typography>
+                        <Typography
+                          variant="body2"
+                          fontWeight={800}
+                          sx={{ mt: 0.75 }}
+                        >
+                          {commissionPendingBadge?.label ?? "Sem pendências"}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Pendências da OM selecionada
+                        </Typography>
+                      </Box>
+                    )}
                   </Box>
                 </Stack>
               </Box>
@@ -1884,7 +1894,7 @@ export function CpcaCommissionPage() {
           </Card>
         ) : null}
 
-        {activeTab === "pendencias" ? (
+        {activeTab === "pendencias" && canViewReports ? (
           <Card
             sx={{
               borderRadius: 2,

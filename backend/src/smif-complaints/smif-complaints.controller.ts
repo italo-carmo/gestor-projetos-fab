@@ -19,13 +19,18 @@ import { ReopenCpcaCaseCipavdThreadDto } from '../cpca/dto/reopen-cpca-case-cipa
 import { ResolveCpcaCaseCipavdThreadDto } from '../cpca/dto/resolve-cpca-case-cipavd-thread.dto';
 import { UpdateCpcaCaseCipavdThreadDto } from '../cpca/dto/update-cpca-case-cipavd-thread.dto';
 import { UpdateCpcaCaseDto } from '../cpca/dto/update-cpca-case.dto';
-import { RequirePermission } from '../rbac/require-permission.decorator';
+import {
+  ExcludeRoles,
+  RequirePermission,
+} from '../rbac/require-permission.decorator';
 import { RbacGuard } from '../rbac/rbac.guard';
 import type { RbacUser } from '../rbac/rbac.types';
+import { ROLE_COORDENACAO_CIPAVD } from '../rbac/role-access';
 import { SmifComplaintsService } from './smif-complaints.service';
 
 @Controller('smif-complaints')
 @UseGuards(JwtAuthGuard, RbacGuard)
+@ExcludeRoles(ROLE_COORDENACAO_CIPAVD)
 export class SmifComplaintsController {
   constructor(private readonly smifComplaints: SmifComplaintsService) {}
 

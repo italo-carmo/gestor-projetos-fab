@@ -54,6 +54,13 @@ export function hasAnyRole(user: MePayload | undefined, roleNames: string[]) {
   return roleNames.some((roleName) => hasRole(user, roleName));
 }
 
+export function canViewComplaintReports(
+  user: MePayload | undefined,
+  resource: "cpca_cases" | "smif_complaints",
+) {
+  return !hasRole(user, ROLE_COORDENACAO_CIPAVD) && can(user, resource, "view");
+}
+
 export function canAccessAdministration(user: MePayload | undefined) {
   if (hasRole(user, ROLE_ADM_MISSOES)) return false;
   return (
@@ -104,7 +111,10 @@ export function resolveHomePath(user: MePayload | undefined) {
   const canSeeSocialCommunication = can(user, "social_communication", "view");
   const canSeeLibrary = can(user, "library", "view");
   const canSeeActivities = can(user, "task_instances", "view");
-  const canSeeSmifComplaints = can(user, "smif_complaints", "view");
+  const canSeeSmifComplaints = canViewComplaintReports(
+    user,
+    "smif_complaints",
+  );
   const canSeeGsdRecruits =
     can(user, "localities", "view") || can(user, "dashboard", "view");
   const canSeeElos = can(user, "elos", "view");
@@ -116,6 +126,7 @@ export function resolveHomePath(user: MePayload | undefined) {
   const canSeeMissions = can(user, "missions", "view");
   const canSeeNotices = can(user, "notices", "view");
   const canSeeCpcaCases = can(user, "cpca_cases", "view");
+  const canSeeCpcaReports = canViewComplaintReports(user, "cpca_cases");
   const canSeeCpcaCoverage = can(user, "cpca_coverage", "view");
   const canSeeOdgsaOms = can(user, "odgsa_oms", "view", "LOCALITY");
   const canSeeCpcaChecklist =
@@ -142,7 +153,7 @@ export function resolveHomePath(user: MePayload | undefined) {
 
   if (isCpcaProfile) {
     const cpcaHomeCandidates: Array<[boolean, string]> = [
-      [canSeeCpcaCases, "/cpca-cases"],
+      [canSeeCpcaReports, "/cpca-cases"],
       [canSeeCpcaCases, "/cpca-commission"],
       [canSeeCpcaCoverage, "/cpca-coverage"],
       [canSeeCpcaChecklist, "/cpca-checklist"],
@@ -184,7 +195,7 @@ export function resolveHomePath(user: MePayload | undefined) {
     [canSeeAi, "/dashboard/bi-ciclo-boas-praticas"],
     [canSeeAi, "/dashboard/bi-encontro-cpca"],
     [canSeeAi, "/dashboard/bi-avaliacao-gsd"],
-    [canSeeCpcaCases, "/cpca-cases"],
+    [canSeeCpcaReports, "/cpca-cases"],
     [canSeeCpcaCases, "/cpca-commission"],
     [canSeeCpcaCoverage, "/cpca-coverage"],
     [canSeeCpcaChecklist, "/cpca-checklist"],

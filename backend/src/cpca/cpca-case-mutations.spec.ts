@@ -5,6 +5,11 @@ import {
   SMIF_WORKFLOW_CONTEXT,
 } from './cpca.service';
 
+const complaintDates = {
+  reportedAt: '2026-11-10',
+  incidentDate: '2026-11-09',
+};
+
 function createPrismaMock() {
   return {
     om: {
@@ -67,6 +72,8 @@ function makeCurrentComplaint(overrides: Record<string, unknown> = {}) {
     caseNumber: 'CPCA-2026-BACG-00001',
     workflowScope: 'CPCA',
     complaintType: 'MORAL',
+    reportedAt: new Date(complaintDates.reportedAt),
+    incidentDate: new Date(complaintDates.incidentDate),
     evidenceSummary: 'Resumo anterior.',
     victimIsNotifier: true,
     victimRank: '2S',
@@ -120,6 +127,8 @@ function makePersistedComplaintFromCreate(
     omId,
     localityId: null,
     complaintType: data.complaintType,
+    detailedViolenceType: data.detailedViolenceType,
+    detailedViolenceTypes: data.detailedViolenceTypes,
     notifierType: data.notifierType,
     status: data.status,
     procedureType: data.procedureType,
@@ -207,6 +216,12 @@ function makePersistedComplaintFromUpdate(
     om: { id: omId, code: omCode, name: omName },
     locality: null,
     ...extras,
+    detailedViolenceType:
+      data.detailedViolenceType === undefined
+        ? extras.detailedViolenceType
+        : data.detailedViolenceType,
+    detailedViolenceTypes:
+      data.detailedViolenceTypes ?? extras.detailedViolenceTypes,
   };
 }
 
@@ -345,6 +360,7 @@ describe('CpcaService case mutations', () => {
         makePersistedComplaintFromCreate(data),
       );
       const payload = {
+        ...complaintDates,
         complaintType: 'MORAL',
         aggressorRank: '1S',
         aggressorGender: 'MASCULINO',
@@ -488,6 +504,7 @@ describe('CpcaService case mutations', () => {
 
     const result = await service.create(
       {
+        ...complaintDates,
         complaintType: 'MORAL',
         aggressorRank: '1S',
         aggressorGender: 'MASCULINO',
@@ -566,6 +583,7 @@ describe('CpcaService case mutations', () => {
 
     const result = await service.create(
       {
+        ...complaintDates,
         complaintType: 'SEXUAL',
         aggressorRank: '1S',
         aggressorGender: 'MASCULINO',
@@ -633,6 +651,7 @@ describe('CpcaService case mutations', () => {
       await expectReason(
         service.create(
           {
+            ...complaintDates,
             complaintType: 'MORAL',
             aggressorRank: '1S',
             aggressorGender: 'MASCULINO',
@@ -689,6 +708,7 @@ describe('CpcaService case mutations', () => {
         .spyOn(service as any, 'generateCaseNumber')
         .mockResolvedValue('CPCA-2026-BACG-00001');
       const payload = {
+        ...complaintDates,
         omId: 'om-1',
         complaintType: 'MORAL',
         aggressorRank: '1S',
@@ -760,6 +780,7 @@ describe('CpcaService case mutations', () => {
 
     const result = await service.create(
       {
+        ...complaintDates,
         complaintType: 'MORAL',
         aggressorRank: '1S',
         aggressorGender: 'MASCULINO',
@@ -798,6 +819,7 @@ describe('CpcaService case mutations', () => {
     await expectReason(
       service.create(
         {
+          ...complaintDates,
           complaintType: 'MORAL',
           aggressorRank: '1S',
           aggressorGender: 'MASCULINO',
@@ -834,6 +856,7 @@ describe('CpcaService case mutations', () => {
     await expectReason(
       service.create(
         {
+          ...complaintDates,
           complaintType: 'MORAL',
           aggressorRank: '1S',
           aggressorGender: 'MASCULINO',
@@ -871,6 +894,7 @@ describe('CpcaService case mutations', () => {
       await expectReason(
         service.create(
           {
+            ...complaintDates,
             complaintType: 'MORAL',
             aggressorRank: '1S',
             aggressorGender: 'MASCULINO',
@@ -896,6 +920,7 @@ describe('CpcaService case mutations', () => {
     await expectReason(
       service.create(
         {
+          ...complaintDates,
           complaintType: 'MORAL',
           aggressorRank: '1S',
           aggressorGender: 'MASCULINO',
@@ -909,6 +934,64 @@ describe('CpcaService case mutations', () => {
     );
 
     expect(prisma.cpcComplaintCase.create).not.toHaveBeenCalled();
+  });
+
+  it('exige sigilo para natureza sexual em uma seleção mista e registra todas as naturezas', async () => {
+    const prisma = createPrismaMock();
+    const audit = createAuditMock();
+    const service = new CpcaService(prisma, audit as any);
+    const current = makeCurrentComplaint({ detailedViolenceType: 'INJURIA' });
+    prisma.cpcComplaintCase.findUnique.mockResolvedValue(current);
+    prisma.cpcComplaintCase.update.mockImplementation(async ({ data }: any) =>
+      makePersistedComplaintFromUpdate(data),
+    );
+    jest.spyOn(service as any, 'requireUserId').mockReturnValue('user-1');
+    jest.spyOn(service as any, 'assertCaseAccess').mockResolvedValue(undefined);
+    const payload = {
+      complaintType: 'MORAL',
+      detailedViolenceTypes: ['INJURIA', 'IMPORTUNACAO_SEXUAL'],
+    } as const;
+
+    await expectReason(
+      service.update(
+        'case-1',
+        {
+          ...payload,
+          detailedViolenceTypes: [...payload.detailedViolenceTypes],
+        },
+        makeUser() as any,
+      ),
+      'CONFIDENTIALITY_TERM_REQUIRED_FOR_SEXUAL',
+    );
+    expect(prisma.cpcComplaintCase.update).not.toHaveBeenCalled();
+
+    const result = await service.update(
+      'case-1',
+      {
+        ...payload,
+        detailedViolenceTypes: [...payload.detailedViolenceTypes],
+        confidentialityTermSigned: true,
+      },
+      makeUser() as any,
+    );
+    expect(result).toMatchObject({
+      complaintType: 'SEXUAL',
+      detailedViolenceType: 'INJURIA',
+      detailedViolenceTypes: payload.detailedViolenceTypes,
+    });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        diffJson: expect.objectContaining({
+          changedFields: expect.arrayContaining([
+            expect.objectContaining({
+              field: 'detailedViolenceType',
+              previous: ['INJURIA'],
+              next: payload.detailedViolenceTypes,
+            }),
+          ]),
+        }),
+      }),
+    );
   });
 
   it('preserva natureza do relato legada quando o registro antigo é editado', async () => {

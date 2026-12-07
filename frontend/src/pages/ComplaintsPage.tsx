@@ -2,7 +2,7 @@ import { Tab, Tabs } from "@mui/material";
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMe } from "../api/hooks";
-import { can } from "../app/rbac";
+import { canViewComplaintReports } from "../app/roleAccess";
 import {
   buildComplaintWorkflowParams,
   resolveComplaintWorkflow,
@@ -14,8 +14,8 @@ import { CpcaCasesPage } from "./CpcaCasesPage";
 export function ComplaintsPage() {
   const [params, setParams] = useSearchParams();
   const { data: me } = useMe();
-  const canViewCpca = can(me, "cpca_cases", "view");
-  const canViewSmif = can(me, "smif_complaints", "view");
+  const canViewCpca = canViewComplaintReports(me, "cpca_cases");
+  const canViewSmif = canViewComplaintReports(me, "smif_complaints");
   const workflow = resolveComplaintWorkflow({
     requestedScope: params.get("scope"),
     canViewCpca,

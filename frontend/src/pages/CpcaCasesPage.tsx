@@ -96,6 +96,7 @@ import { ConfirmDialog } from "../components/dialogs/ConfirmDialog";
 import { EmptyState } from "../components/states/EmptyState";
 import { ErrorState } from "../components/states/ErrorState";
 import { SkeletonState } from "../components/states/SkeletonState";
+import { readComplaintViolenceTypes } from "../features/complaintViolenceTypes";
 import {
   getCpcaCaseInconsistencies,
   syncCpcaWorkflowStatus,
@@ -625,7 +626,7 @@ function createDefaultForm() {
     notifierRank: "",
     notifierGender: "NAO_INFORMADO",
     notifierAgeRange: "",
-    detailedViolenceType: "",
+    detailedViolenceTypes: [] as string[],
     harassmentContext: "",
     occurrenceLocation: "",
     procedureCurrentSituation: "",
@@ -685,14 +686,15 @@ function toNullable(value: string) {
 }
 
 function inferMacroComplaintTypeFromDetailed(
-  detailedViolenceType: string,
+  values: string[],
 ): "MORAL" | "SEXUAL" | null {
-  const normalized = String(detailedViolenceType ?? "").trim();
-  if (!normalized) return null;
-  return (
-    DETAILED_VIOLENCE_TYPE_OPTIONS.find((item) => item.value === normalized)
-      ?.macroComplaintType ?? null
+  const matches = DETAILED_VIOLENCE_TYPE_OPTIONS.filter((item) =>
+    values.includes(item.value),
   );
+  if (matches.some((item) => item.macroComplaintType === "SEXUAL")) {
+    return "SEXUAL";
+  }
+  return matches[0]?.macroComplaintType ?? null;
 }
 
 function getDetailedViolenceTypeLabel(value: string | null | undefined) {
@@ -704,22 +706,79 @@ function getDetailedViolenceTypeLabel(value: string | null | undefined) {
   );
 }
 
-function getDetailedViolenceTypeFormOptions(
-  currentValue: string | null | undefined,
-): DetailedViolenceTypeOption[] {
-  const normalized = String(currentValue ?? "").trim();
-  const legacyOption = DETAILED_VIOLENCE_TYPE_OPTIONS.find(
-    (item) =>
-      item.value === normalized &&
-      !SELECTABLE_DETAILED_VIOLENCE_TYPE_VALUES.has(item.value),
-  );
+function formatDetailedViolenceTypes(values: string[]) {
+  return values.map(getDetailedViolenceTypeLabel).filter(Boolean).join(", ");
+}
 
-  return legacyOption
-    ? [
-        { ...legacyOption, legacy: true },
-        ...SELECTABLE_DETAILED_VIOLENCE_TYPE_OPTIONS,
-      ]
-    : SELECTABLE_DETAILED_VIOLENCE_TYPE_OPTIONS;
+function DetailedViolenceTypeSelect({
+  value,
+  onChange,
+  filter = false,
+}: {
+  value: string[];
+  onChange: (values: string[]) => void;
+  filter?: boolean;
+}) {
+  const [filterSelection, setFilterSelection] = useState<string[] | null>(null);
+  const displayedValue = filterSelection ?? value;
+  const legacyOptions = DETAILED_VIOLENCE_TYPE_OPTIONS.filter(
+    (item) =>
+      displayedValue.includes(item.value) &&
+      !SELECTABLE_DETAILED_VIOLENCE_TYPE_VALUES.has(item.value),
+  ).map((item) => ({ ...item, legacy: true }));
+
+  return (
+    <TextField
+      select
+      size="small"
+      label="Natureza do Relato"
+      value={displayedValue}
+      onChange={(event) => {
+        const selected = event.target.value as string | string[];
+        const next =
+          typeof selected === "string"
+            ? selected.split(",").filter(Boolean)
+            : selected;
+        if (filter) setFilterSelection(next);
+        else onChange(next);
+      }}
+      sx={{
+        minWidth: filter ? { xs: 0, md: 280 } : 0,
+        ...(filter ? { maxWidth: { md: 340 } } : {}),
+        "& .MuiSelect-select": { whiteSpace: filter ? "nowrap" : "normal" },
+      }}
+      SelectProps={{
+        multiple: true,
+        MenuProps: LONG_SELECT_MENU_PROPS,
+        onClose: () => {
+          if (filterSelection === null) return;
+          if (filterSelection.join(",") !== value.join(",")) {
+            onChange(filterSelection);
+          }
+          setFilterSelection(null);
+        },
+        renderValue: (selected) =>
+          formatDetailedViolenceTypes(selected as string[]),
+      }}
+    >
+      {[...legacyOptions, ...SELECTABLE_DETAILED_VIOLENCE_TYPE_OPTIONS].map(
+        (item) => (
+          <MenuItem key={item.value} value={item.value}>
+            <Checkbox
+            checked={displayedValue.includes(item.value)}
+              aria-hidden="true"
+              tabIndex={-1}
+              size="small"
+              disableRipple
+              sx={{ p: 0.5, mr: 1 }}
+            />
+            {item.label}
+            {item.legacy ? " (registro anterior)" : ""}
+          </MenuItem>
+        ),
+      )}
+    </TextField>
+  );
 }
 
 function getRankOptionLabel(value: string) {
@@ -750,13 +809,18 @@ function getComplaintTypeLabel(value: string | null | undefined) {
   );
 }
 
-function formatHistoryValue(value: unknown): string {
+function formatHistoryValue(value: unknown, field?: string): string {
   if (value === null || value === undefined || value === "") return "-";
   if (Array.isArray(value)) {
-    return value.length ? value.map(formatHistoryValue).join(", ") : "-";
+    return value.length
+      ? value.map((item) => formatHistoryValue(item, field)).join(", ")
+      : "-";
   }
   if (typeof value === "boolean") return value ? "Sim" : "Não";
   const raw = String(value);
+  if (field === "detailedViolenceType") {
+    return getDetailedViolenceTypeLabel(raw) ?? "-";
+  }
   if (raw.startsWith("{") || (typeof value === "object" && value !== null)) {
     try {
       const victim =
@@ -1499,7 +1563,7 @@ export function CpcaCasesPage({
         victim.occurrenceForms.length,
       ),
     ) ||
-    toNullable(form.detailedViolenceType) ||
+    form.detailedViolenceTypes.length ||
     toNullable(form.harassmentContext) ||
     toNullable(form.occurrenceLocation) ||
     toNullable(form.aggressorAgeRange) ||
@@ -1584,8 +1648,9 @@ export function CpcaCasesPage({
   useEffect(() => {
     if (!selectedCaseQuery.data || isCreateMode) return;
     const item = selectedCaseQuery.data;
+    const detailedViolenceTypes = readComplaintViolenceTypes(item);
     const inferredComplaintType = inferMacroComplaintTypeFromDetailed(
-      item.detailedViolenceType ?? "",
+      detailedViolenceTypes,
     );
     const notifierType = item.notifierType ?? "VITIMA";
     const nextNotifierIsVictim = notifierType === "VITIMA";
@@ -1633,7 +1698,7 @@ export function CpcaCasesPage({
       notifierGender:
         item.notifierGender ?? item.victimGender ?? "NAO_INFORMADO",
       notifierAgeRange: item.notifierAgeRange ?? item.victimAgeRange ?? "",
-      detailedViolenceType: item.detailedViolenceType ?? "",
+      detailedViolenceTypes,
       harassmentContext: item.harassmentContext ?? "",
       occurrenceLocation: item.occurrenceLocation ?? "",
       procedureCurrentSituation,
@@ -1897,9 +1962,12 @@ export function CpcaCasesPage({
       });
       return;
     }
-    if (!form.reportedAt) {
+    if (!form.reportedAt || !form.incidentDate) {
+      setActiveStep(0);
       toast.push({
-        message: "Informe a data da notificação.",
+        message: !form.reportedAt
+          ? "Informe a data da notificação."
+          : "Informe a data do fato.",
         severity: "warning",
       });
       return;
@@ -2025,7 +2093,7 @@ export function CpcaCasesPage({
     }
 
     const inferredComplaintType = inferMacroComplaintTypeFromDetailed(
-      form.detailedViolenceType,
+      form.detailedViolenceTypes,
     );
     const macroComplaintType = inferredComplaintType ?? form.complaintType;
     const syncedStatus = syncCpcaWorkflowStatus(
@@ -2051,7 +2119,7 @@ export function CpcaCasesPage({
       setActiveStep(1);
       toast.push({
         message:
-          "Para casos de assédio sexual, o Termo de Sigilo deve ser marcado na etapa 2 (Acolhimento e proteção).",
+          "Para reportes de natureza sexual, marque o Termo de Sigilo na etapa 2 (Acolhimento e proteção).",
         severity: "warning",
       });
       return;
@@ -2081,8 +2149,8 @@ export function CpcaCasesPage({
           : null,
       procedureType:
         form.processOpened === "NAO" ? "NOT_DEFINED" : form.procedureType,
-      reportedAt: toNullable(form.reportedAt),
-      incidentDate: toNullable(form.incidentDate),
+      reportedAt: form.reportedAt,
+      incidentDate: form.incidentDate,
       aggressorRank: form.aggressorRank,
       aggressorGender: form.aggressorGender,
       aggressorAgeRange: toNullable(form.aggressorAgeRange),
@@ -2108,7 +2176,7 @@ export function CpcaCasesPage({
       notifierAgeRange: notifierIsVictim
         ? toNullable(notifyingVictim.victimAgeRange)
         : toNullable(form.notifierAgeRange),
-      detailedViolenceType: toNullable(form.detailedViolenceType),
+      detailedViolenceTypes: form.detailedViolenceTypes,
       harassmentContext: toNullable(form.harassmentContext),
       occurrenceLocation: toNullable(form.occurrenceLocation),
       incidentFrequency: toNullable(primaryVictim.incidentFrequency),
@@ -2240,6 +2308,9 @@ export function CpcaCasesPage({
     } catch (error) {
       const parsedError = parseApiError(error);
       const { field, reason, from, to } = parsedError.details ?? {};
+      if (field === "reportedAt" || field === "incidentDate") {
+        setActiveStep(0);
+      }
       if (field === "archiveReason" || field === "procedureStartDate") {
         setActiveStep(2);
       }
@@ -2452,7 +2523,7 @@ export function CpcaCasesPage({
 
   const renderStepContent = () => {
     const complaintTypeForValidation =
-      inferMacroComplaintTypeFromDetailed(form.detailedViolenceType) ??
+      inferMacroComplaintTypeFromDetailed(form.detailedViolenceTypes) ??
       form.complaintType;
 
     if (activeStep === 0) {
@@ -2490,37 +2561,19 @@ export function CpcaCasesPage({
             ))}
           </TextField>
 
-          <TextField
-            select
-            size="small"
-            label="Natureza do Relato"
-            value={form.detailedViolenceType}
-            onChange={(e) => {
-              const nextDetailedType = e.target.value;
-              const inferred =
-                inferMacroComplaintTypeFromDetailed(nextDetailedType);
+          <DetailedViolenceTypeSelect
+            value={form.detailedViolenceTypes}
+            onChange={(detailedViolenceTypes) => {
+              const inferred = inferMacroComplaintTypeFromDetailed(
+                detailedViolenceTypes,
+              );
               setForm((prev) => ({
                 ...prev,
-                detailedViolenceType: nextDetailedType,
+                detailedViolenceTypes,
                 complaintType: inferred ?? prev.complaintType,
               }));
             }}
-            SelectProps={{ MenuProps: LONG_SELECT_MENU_PROPS }}
-          >
-            <MenuItem value="">Selecionar</MenuItem>
-            {getDetailedViolenceTypeFormOptions(form.detailedViolenceType).map(
-              (item) => (
-                <MenuItem
-                  key={item.value}
-                  value={item.value}
-                  disabled={item.legacy}
-                >
-                  {item.label}
-                  {item.legacy ? " (registro anterior)" : ""}
-                </MenuItem>
-              ),
-            )}
-          </TextField>
+          />
 
           <TextField
             select
@@ -2579,8 +2632,13 @@ export function CpcaCasesPage({
             size="small"
             type="date"
             label="Data da notificação"
+            required
             InputLabelProps={{ shrink: true }}
             value={form.reportedAt}
+            error={!form.reportedAt}
+            helperText={
+              !form.reportedAt ? "Informe a data da notificação." : undefined
+            }
             onChange={(e) =>
               setForm((prev) => ({ ...prev, reportedAt: e.target.value }))
             }
@@ -2590,8 +2648,11 @@ export function CpcaCasesPage({
             size="small"
             type="date"
             label="Data do fato"
+            required
             InputLabelProps={{ shrink: true }}
             value={form.incidentDate}
+            error={!form.incidentDate}
+            helperText={!form.incidentDate ? "Informe a data do fato." : undefined}
             onChange={(e) =>
               setForm((prev) => ({ ...prev, incidentDate: e.target.value }))
             }
@@ -3833,24 +3894,13 @@ export function CpcaCasesPage({
                 ))}
               </TextField>
             )}
-            <TextField
-              select
-              size="small"
-              label="Natureza do Relato"
-              value={detailedViolenceType}
-              onChange={(e) =>
-                updateParam("detailedViolenceType", e.target.value)
+            <DetailedViolenceTypeSelect
+              filter
+              value={detailedViolenceType.split(",").filter(Boolean)}
+              onChange={(values) =>
+                updateParam("detailedViolenceType", values.join(","))
               }
-              sx={{ minWidth: { xs: 0, md: 280 } }}
-              SelectProps={{ MenuProps: LONG_SELECT_MENU_PROPS }}
-            >
-              <MenuItem value="">Todos</MenuItem>
-              {SELECTABLE_DETAILED_VIOLENCE_TYPE_OPTIONS.map((item) => (
-                <MenuItem key={item.value} value={item.value}>
-                  {item.label}
-                </MenuItem>
-              ))}
-            </TextField>
+            />
             <TextField
               select
               size="small"
@@ -4204,10 +4254,10 @@ export function CpcaCasesPage({
                         </TableCell>
                         <TableCell>{formatOmLabel(item.locality)}</TableCell>
                         <TableCell>
-                          {getDetailedViolenceTypeLabel(
-                            item.detailedViolenceType,
-                          ) ??
-                            getComplaintTypeLabel(item.complaintType) ??
+                          {formatDetailedViolenceTypes(
+                            readComplaintViolenceTypes(item),
+                          ) ||
+                            getComplaintTypeLabel(item.complaintType) ||
                             "-"}
                         </TableCell>
                         <TableCell>
@@ -4461,8 +4511,12 @@ export function CpcaCasesPage({
                                   );
                                   const previous = formatHistoryValue(
                                     change.previous,
+                                    change.field,
                                   );
-                                  const next = formatHistoryValue(change.next);
+                                  const next = formatHistoryValue(
+                                    change.next,
+                                    change.field,
+                                  );
                                   const type = String(change.type ?? "");
                                   const valueText =
                                     type === "inserted"
@@ -4765,13 +4819,18 @@ export function CpcaCasesPage({
                       sx={{
                         width: "100%",
                         minWidth: 0,
+                        display: { xs: "grid", sm: "flex" },
+                        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                        alignItems: { xs: "stretch", sm: "center" },
+                        gap: { xs: 0.5, sm: 0 },
                         "& .MuiStep-root": {
-                          flex: "1 1 0",
-                          minWidth: 0,
+                          flex: "0 1 auto",
+                          minWidth: { xs: 0, sm: "min-content" },
                           px: { xs: 0.25, sm: 0.5, md: 0.75 },
                         },
                         "& .MuiStepConnector-root": {
-                          mx: { xs: -0.25, sm: 0 },
+                          display: { xs: "none", sm: "block" },
+                          minWidth: 8,
                         },
                         "& .MuiStepLabel-root": {
                           minWidth: 0,
@@ -4794,12 +4853,13 @@ export function CpcaCasesPage({
                             onClick={() => setActiveStep(index)}
                             sx={{
                               minHeight: 44,
-                              minWidth: 0,
+                              height: { xs: "100%", sm: "auto" },
+                              alignItems: { xs: "flex-start", sm: "center" },
+                              m: 0,
                               px: { xs: 0.25, sm: 0.5 },
-                              overflow: "visible",
+                              py: { xs: 0.75, sm: 1 },
                               "& .MuiStepLabel-label": {
                                 whiteSpace: "normal",
-                                overflowWrap: "anywhere",
                                 textAlign: { xs: "center", sm: "left" },
                                 fontSize: {
                                   xs: "0.68rem",

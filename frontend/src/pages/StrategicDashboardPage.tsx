@@ -62,7 +62,7 @@ import {
   useMe,
   useSmifComplaintProcedureSummary,
 } from "../api/hooks";
-import { can } from "../app/rbac";
+import { canViewComplaintReports } from "../app/roleAccess";
 import { buildAiCopilotPath } from "../app/aiCopilotLaunch";
 import {
   Link as RouterLink,
@@ -2133,8 +2133,8 @@ function AggressorProfileTab() {
     () => ({ complaintType: complaintType || undefined }),
     [complaintType],
   );
-  const canViewCpcaProcedures = can(me, "cpca_cases", "view");
-  const canViewSmifProcedures = can(me, "smif_complaints", "view");
+  const canViewCpcaProcedures = canViewComplaintReports(me, "cpca_cases");
+  const canViewSmifProcedures = canViewComplaintReports(me, "smif_complaints");
   const cpcaProcedureQuery = useCpcaCaseProcedureSummary(
     procedureFilters,
     canViewCpcaProcedures,
@@ -2293,19 +2293,21 @@ function AggressorProfileTab() {
             onClick={() => setDetailModal("sexual")}
           />
         </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <KpiCard
-            title="Procedimentos administrativos"
-            value={procedureIsLoading ? "..." : procedureItems.length}
-            subtitle={
-              procedureItems.length === 1
-                ? "reporte com procedimento instaurado"
-                : "reportes com procedimento instaurado"
-            }
-            color="#7B1FA2"
-            onClick={() => setDetailModal("procedures")}
-          />
-        </Grid>
+        {(canViewCpcaProcedures || canViewSmifProcedures) && (
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <KpiCard
+              title="Procedimentos administrativos"
+              value={procedureIsLoading ? "..." : procedureItems.length}
+              subtitle={
+                procedureItems.length === 1
+                  ? "reporte com procedimento instaurado"
+                  : "reportes com procedimento instaurado"
+              }
+              color="#7B1FA2"
+              onClick={() => setDetailModal("procedures")}
+            />
+          </Grid>
+        )}
       </Grid>
 
       <KpiDetailModal

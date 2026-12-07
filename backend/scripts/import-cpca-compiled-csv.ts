@@ -36,7 +36,9 @@ type PreparedCase = {
   rowNumber: number;
   rawOm: string;
   om: OmRow;
-  payload: CreateCpcaCaseDto;
+  payload: Omit<CreateCpcaCaseDto, 'reportedAt' | 'incidentDate'> & {
+    incidentDate?: string;
+  };
   signature: string;
   reportedAt: Date | null;
   targetStatus: 'RECEIVED' | 'PROTECTION_MEASURES' | 'PRELIMINARY_ANALYSIS' | 'PROCEDURE_DEFINED' | 'INVESTIGATION' | 'CONCLUDED' | 'ARCHIVED';
@@ -854,7 +856,7 @@ function prepareCase(
   const createStatus = deriveCreateStatus(targetStatus, procedureType);
   const closureReferenceDate = reportedAt ?? incidentDate ?? null;
 
-  const payload: CreateCpcaCaseDto = {
+  const payload: PreparedCase['payload'] = {
     omId: om.id,
     complaintType: violenceType.complaintType,
     notifierType: 'VITIMA',
