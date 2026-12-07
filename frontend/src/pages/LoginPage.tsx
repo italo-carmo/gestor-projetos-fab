@@ -13,6 +13,7 @@ import {
   DialogTitle,
   Divider,
   IconButton,
+  Link,
   Tab,
   Tabs,
   MenuItem,
@@ -24,6 +25,7 @@ import {
 import LockRoundedIcon from "@mui/icons-material/LockRounded";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
+import MailOutlineRoundedIcon from "@mui/icons-material/MailOutlineRounded";
 import UploadFileRoundedIcon from "@mui/icons-material/UploadFileRounded";
 import PictureAsPdfRoundedIcon from "@mui/icons-material/PictureAsPdfRounded";
 import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
@@ -60,6 +62,8 @@ import {
 
 const CPCA_PRESIDENT_TUTORIAL_URL =
   "/tutorial-cpca/tutorial-presidente-cpca.html";
+
+const ADMINISTRATOR_EMAIL = "italoibsc@fab.mil.br";
 
 const INTEGRA_PAGE_BACKGROUND =
   "radial-gradient(circle at 14% 16%, rgba(100, 184, 238, 0.24) 0%, transparent 34%), radial-gradient(circle at 88% 82%, rgba(33, 91, 177, 0.12) 0%, transparent 32%), linear-gradient(135deg, #F9FCFF 0%, #EEF5FF 52%, #E5EFFB 100%)";
@@ -921,6 +925,58 @@ export function LoginPage() {
                   </IconButton>
                 </Tooltip>
               </Stack>
+            </Box>
+            <Box
+              component="footer"
+              sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: "divider" }}
+            >
+              <Link
+                href={`mailto:${ADMINISTRATOR_EMAIL}`}
+                underline="none"
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1.25,
+                  minHeight: 44,
+                  borderRadius: 1,
+                  color: "#1B57A5",
+                  "&:hover": { bgcolor: "rgba(36, 104, 190, 0.06)" },
+                  "&:focus-visible": {
+                    outline: "2px solid currentColor",
+                    outlineOffset: 2,
+                  },
+                }}
+              >
+                <MailOutlineRoundedIcon
+                  sx={{
+                    width: 36,
+                    height: 36,
+                    p: 1,
+                    flexShrink: 0,
+                    borderRadius: 1.25,
+                    bgcolor: "rgba(36, 104, 190, 0.08)",
+                  }}
+                />
+                <Box component="span" sx={{ minWidth: 0 }}>
+                  <Typography
+                    component="span"
+                    variant="body2"
+                    color="text.primary"
+                    fontWeight={700}
+                    display="block"
+                  >
+                    Maj Ítalo
+                  </Typography>
+                  <Typography
+                    component="span"
+                    variant="body2"
+                    fontWeight={600}
+                    sx={{ overflowWrap: "anywhere" }}
+                  >
+                    {ADMINISTRATOR_EMAIL}
+                  </Typography>
+                </Box>
+              </Link>
             </Box>
           </CardContent>
         </Card>
