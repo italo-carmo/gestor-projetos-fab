@@ -93,13 +93,15 @@ export type ComplaintWorkflowContext = {
   caseNumberPrefix: 'CPCA' | 'SMIF';
 };
 
-type ComplaintListFilters = {
+export type ComplaintListFilters = {
   localityId?: string;
   status?: string;
   complaintType?: string;
   detailedViolenceType?: string;
   procedureType?: string;
   validationStatus?: string;
+  incidentYear?: string;
+  reportedYear?: string;
   q?: string;
   page?: string;
   pageSize?: string;
@@ -533,6 +535,18 @@ export class CpcaService {
     if (filters.procedureType) {
       whereClauses.push(
         Prisma.sql`COALESCE(c."procedureType"::text, al."diffJson"->>'procedureType') = ${filters.procedureType}`,
+      );
+    }
+    const incidentDate = this.parseComplaintYearRange(filters, 'incidentYear');
+    const reportedAt = this.parseComplaintYearRange(filters, 'reportedYear');
+    if (incidentDate) {
+      whereClauses.push(
+        Prisma.sql`c."incidentDate" >= ${incidentDate.gte} AND c."incidentDate" < ${incidentDate.lt}`,
+      );
+    }
+    if (reportedAt) {
+      whereClauses.push(
+        Prisma.sql`c."reportedAt" >= ${reportedAt.gte} AND c."reportedAt" < ${reportedAt.lt}`,
       );
     }
     if (q) {
@@ -4212,8 +4226,12 @@ export class CpcaService {
       constraints,
       context,
     );
+    const incidentDate = this.parseComplaintYearRange(filters, 'incidentYear');
+    const reportedAt = this.parseComplaintYearRange(filters, 'reportedYear');
     const where: any = {
       workflowScope: context.workflowScope,
+      ...(incidentDate && { incidentDate }),
+      ...(reportedAt && { reportedAt }),
     };
     const andConditions: any[] = [];
 
@@ -5527,6 +5545,22 @@ export class CpcaService {
       notifierGender,
       notifierAgeRange: this.cleanOptional(input.notifierAgeRange),
     };
+  }
+
+  private parseComplaintYearRange(
+    filters: ComplaintListFilters,
+    field: 'incidentYear' | 'reportedYear',
+  ) {
+    const year = String(filters[field] ?? '').trim();
+    if (!year) return undefined;
+    if (!/^\d{4}$/.test(year) || year === '0000') {
+      throwError('VALIDATION_ERROR', { field, reason: 'INVALID_YEAR' });
+    }
+
+    const gte = new Date(`${year}-01-01T00:00:00.000Z`);
+    const lt = new Date(gte);
+    lt.setUTCFullYear(gte.getUTCFullYear() + 1);
+    return { gte, lt };
   }
 
   private parseDateBoundary(

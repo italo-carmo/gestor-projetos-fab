@@ -1,5 +1,7 @@
 import { CpcaService, CPCA_WORKFLOW_CONTEXT } from './cpca.service';
 import { HttpException } from '@nestjs/common';
+import type { AuditService } from '../audit/audit.service';
+import type { PrismaService } from '../prisma/prisma.service';
 
 function createPrismaMock() {
   return {
@@ -300,6 +302,64 @@ describe('CpcaService security scope', () => {
     );
 
     expect(where.omId).toEqual({ in: ['om-formal', 'om-managed'] });
+  });
+
+  it('usa os anos do fato e da notificação na lista paginada e na contagem total', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const count = jest.fn().mockResolvedValue(25);
+    const prisma = {
+      cpcComplaintCase: { findMany, count },
+      cpcaCommissionPresident: {
+        findMany: jest.fn().mockResolvedValue([{ omId: 'om-1' }]),
+      },
+      cpcaCommissionMember: { findMany: jest.fn().mockResolvedValue([]) },
+      cpcaCommissionCoverageOm: {
+        findMany: jest.fn().mockResolvedValue([{ managedOmId: 'om-2' }]),
+      },
+      $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    };
+    const service = new CpcaService(
+      prisma as unknown as PrismaService,
+      createAuditMock() as unknown as AuditService,
+    );
+
+    const result = await service.list(
+      { incidentYear: '2024', reportedYear: '2025', page: '2' },
+      makeCpcaUser({ omId: 'om-1' }),
+    );
+
+    const where = {
+      workflowScope: 'CPCA',
+      omId: { in: ['om-1', 'om-2'] },
+      incidentDate: {
+        gte: new Date('2024-01-01T00:00:00.000Z'),
+        lt: new Date('2025-01-01T00:00:00.000Z'),
+      },
+      reportedAt: {
+        gte: new Date('2025-01-01T00:00:00.000Z'),
+        lt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where, skip: 20, take: 20 }),
+    );
+    expect(count).toHaveBeenCalledWith({ where });
+    expect(result.total).toBe(25);
+  });
+
+  it('rejeita um ano inválido antes de consultar os reportes', async () => {
+    const service = new CpcaService(
+      {} as PrismaService,
+      createAuditMock() as unknown as AuditService,
+    );
+
+    await expectReason(
+      service.list(
+        { reportedYear: '25' },
+        makeCpcaUser({ omId: 'om-1', national: true }),
+      ),
+      'INVALID_YEAR',
+    );
   });
 
   it('bloqueia acesso de usuário CPCA local a caso fora da própria OM e das OMs geridas', async () => {

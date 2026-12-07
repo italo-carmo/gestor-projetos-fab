@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { CpcaService, SMIF_WORKFLOW_CONTEXT } from '../cpca/cpca.service';
+import {
+  type ComplaintListFilters,
+  CpcaService,
+  SMIF_WORKFLOW_CONTEXT,
+} from '../cpca/cpca.service';
 import { AddCpcaCaseCommentDto } from '../cpca/dto/add-cpca-case-comment.dto';
 import { CreateCpcaCaseCipavdThreadDto } from '../cpca/dto/create-cpca-case-cipavd-thread.dto';
 import { CreateCpcaCaseDto } from '../cpca/dto/create-cpca-case.dto';
@@ -14,19 +18,7 @@ import type { RbacUser } from '../rbac/rbac.types';
 export class SmifComplaintsService {
   constructor(private readonly cpca: CpcaService) {}
 
-  async list(
-    filters: {
-      localityId?: string;
-      status?: string;
-      complaintType?: string;
-      detailedViolenceType?: string;
-      procedureType?: string;
-      q?: string;
-      page?: string;
-      pageSize?: string;
-    },
-    user?: RbacUser,
-  ) {
+  async list(filters: ComplaintListFilters, user?: RbacUser) {
     return this.cpca.list(filters, user, SMIF_WORKFLOW_CONTEXT);
   }
 
@@ -38,33 +30,11 @@ export class SmifComplaintsService {
     return this.cpca.markComplaintSeen(id, user, SMIF_WORKFLOW_CONTEXT);
   }
 
-  async pendingSummary(
-    filters: {
-      localityId?: string;
-      status?: string;
-      complaintType?: string;
-      detailedViolenceType?: string;
-      procedureType?: string;
-      q?: string;
-      page?: string;
-      pageSize?: string;
-    },
-    user?: RbacUser,
-  ) {
+  async pendingSummary(filters: ComplaintListFilters, user?: RbacUser) {
     return this.cpca.pendingSummary(filters, user, SMIF_WORKFLOW_CONTEXT);
   }
 
-  async procedureSummary(
-    filters: {
-      localityId?: string;
-      status?: string;
-      complaintType?: string;
-      detailedViolenceType?: string;
-      procedureType?: string;
-      q?: string;
-    },
-    user?: RbacUser,
-  ) {
+  async procedureSummary(filters: ComplaintListFilters, user?: RbacUser) {
     return this.cpca.procedureSummary(filters, user, SMIF_WORKFLOW_CONTEXT);
   }
 

@@ -44,7 +44,7 @@ describe("complaintsNavigation", () => {
 
   it("limpa filtros incompatíveis ao trocar de aba", () => {
     const current = new URLSearchParams(
-      "q=CPCA-1&localityId=om-1&validationStatus=PENDING&page=4&pageSize=50&globalLocalityId=global-1",
+      "q=CPCA-1&localityId=om-1&validationStatus=PENDING&incidentYear=2024&reportedYear=2025&page=4&pageSize=50&globalLocalityId=global-1",
     );
     const smifParams = buildComplaintWorkflowParams(current, "SMIF");
 
@@ -52,6 +52,8 @@ describe("complaintsNavigation", () => {
     expect(smifParams.get("q")).toBeNull();
     expect(smifParams.get("localityId")).toBeNull();
     expect(smifParams.get("validationStatus")).toBeNull();
+    expect(smifParams.get("incidentYear")).toBeNull();
+    expect(smifParams.get("reportedYear")).toBeNull();
     expect(smifParams.get("page")).toBeNull();
     expect(smifParams.get("pageSize")).toBe("50");
     expect(smifParams.get("globalLocalityId")).toBe("global-1");

@@ -8,6 +8,8 @@ const COMPLAINT_FILTER_PARAMS = [
   "detailedViolenceType",
   "procedureType",
   "validationStatus",
+  "incidentYear",
+  "reportedYear",
   "page",
 ];
 

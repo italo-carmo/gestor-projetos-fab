@@ -1,4 +1,7 @@
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Alert,
   Box,
   Button,
@@ -33,11 +36,13 @@ import {
 } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import AssignmentOutlinedIcon from "@mui/icons-material/AssignmentOutlined";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import ListAltOutlinedIcon from "@mui/icons-material/ListAltOutlined";
 import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import { useEffect, useMemo, useState } from "react";
-import type { ChangeEvent, ReactNode } from "react";
+import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   useCpcaCase,
@@ -843,13 +848,20 @@ function statusOptionsForStep(
 
 const REPORT_KPI_CARD_SX = {
   height: "100%",
-  minHeight: 184,
+  minHeight: { sm: 184 },
   borderRadius: 4,
   border: "1px solid rgba(139, 184, 207, 0.42)",
   bgcolor: "rgb(83, 127, 151)",
   backgroundImage: "none",
   color: "#F4FAFD",
   boxShadow: "0 16px 30px rgba(15, 44, 59, 0.24)",
+  "& .MuiTypography-root": { color: "inherit" },
+  "& .MuiTypography-overline, & .MuiTypography-body2": {
+    color: "rgba(244, 250, 253, 0.9)",
+  },
+} as const;
+
+const REPORT_KPI_ACTION_SX = {
   cursor: "pointer",
   transition: "transform 150ms ease, box-shadow 150ms ease",
   "&:hover": {
@@ -859,10 +871,6 @@ const REPORT_KPI_CARD_SX = {
   "&:focus-visible": {
     outline: "3px solid rgba(83, 127, 151, 0.35)",
     outlineOffset: 3,
-  },
-  "& .MuiTypography-root": { color: "inherit" },
-  "& .MuiTypography-overline, & .MuiTypography-body2": {
-    color: "rgba(244, 250, 253, 0.9)",
   },
 } as const;
 
@@ -886,29 +894,40 @@ function ReportKpiCard({
   description: string;
   icon: ReactNode;
   accessory?: ReactNode;
-  onClick: () => void;
+  onClick?: () => void;
 }) {
+  const actionProps = onClick
+    ? {
+        role: "button",
+        tabIndex: 0,
+        "aria-label": `${title}: ${String(value)}`,
+        onClick,
+        onKeyDown: (event: KeyboardEvent) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onClick();
+          }
+        },
+      }
+    : undefined;
   return (
     <Card
-      sx={REPORT_KPI_CARD_SX}
-      role="button"
-      tabIndex={0}
-      aria-label={`${title}: ${String(value)}`}
-      onClick={onClick}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onClick();
-        }
-      }}
+      sx={[REPORT_KPI_CARD_SX, Boolean(onClick) && REPORT_KPI_ACTION_SX]}
+      {...actionProps}
     >
-      <CardContent sx={{ height: "100%" }}>
+      <CardContent
+        sx={{
+          height: "100%",
+          p: { xs: 1.5, sm: 2 },
+          "&:last-child": { pb: { xs: 1.5, sm: 3 } },
+        }}
+      >
         <Stack height="100%" spacing={1.1}>
           <Stack direction="row" spacing={1.25} alignItems="center">
             <Box
               sx={{
-                width: 42,
-                height: 42,
+                width: { xs: 34, sm: 42 },
+                height: { xs: 34, sm: 42 },
                 borderRadius: 2,
                 display: "grid",
                 placeItems: "center",
@@ -923,26 +942,37 @@ function ReportKpiCard({
               {title}
             </Typography>
           </Stack>
-          <Typography variant="h4" fontWeight={800} lineHeight={1}>
+          <Typography
+            variant="h4"
+            fontWeight={800}
+            lineHeight={1}
+            aria-live={onClick ? undefined : "polite"}
+          >
             {value}
           </Typography>
           <Typography variant="body2">{description}</Typography>
-          <Stack
-            direction="row"
-            spacing={1}
-            alignItems="center"
-            justifyContent="space-between"
-            sx={{ mt: "auto !important" }}
-          >
-            <Box>{accessory}</Box>
-            <Typography variant="caption" sx={{ color: "inherit" }}>
-              Ver detalhes
-            </Typography>
-          </Stack>
+          {onClick && (
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              justifyContent="space-between"
+              sx={{ mt: "auto !important" }}
+            >
+              <Box>{accessory}</Box>
+              <Typography variant="caption" sx={{ color: "inherit" }}>
+                Ver detalhes
+              </Typography>
+            </Stack>
+          )}
         </Stack>
       </CardContent>
     </Card>
   );
+}
+
+function readComplaintYearFilter(value: string) {
+  return /^\d{4}$/.test(value) && value !== "0000" ? value : undefined;
 }
 
 type CpcaCasesPageProps = {
@@ -977,6 +1007,10 @@ export function CpcaCasesPage({
   const validationStatus = isSmifWorkflow
     ? ""
     : (params.get("validationStatus") ?? "");
+  const incidentYearInput = params.get("incidentYear") ?? "";
+  const reportedYearInput = params.get("reportedYear") ?? "";
+  const incidentYear = readComplaintYearFilter(incidentYearInput);
+  const reportedYear = readComplaintYearFilter(reportedYearInput);
   const pageSizeParam = String(params.get("pageSize") ?? "20")
     .trim()
     .toLowerCase();
@@ -995,6 +1029,8 @@ export function CpcaCasesPage({
       procedureType: procedureType || undefined,
       validationStatus:
         !isSmifWorkflow && validationStatus ? validationStatus : undefined,
+      incidentYear,
+      reportedYear,
       page,
       pageSize: showAllRows ? "all" : pageSize,
     }),
@@ -1005,6 +1041,8 @@ export function CpcaCasesPage({
       detailedViolenceType,
       procedureType,
       validationStatus,
+      incidentYear,
+      reportedYear,
       isSmifWorkflow,
       page,
       pageSize,
@@ -1055,6 +1093,7 @@ export function CpcaCasesPage({
     ? smifLocalitiesQuery
     : cpcaLocalityOptionsQuery;
   const postosQuery = usePostoOptions(canAccessByRole);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
   const [historyPage, setHistoryPage] = useState(0);
   const [historyPageSize, setHistoryPageSize] = useState(10);
   const [historyAction, setHistoryAction] = useState("");
@@ -1068,6 +1107,8 @@ export function CpcaCasesPage({
       status: status || undefined,
       detailedViolenceType: detailedViolenceType || undefined,
       procedureType: procedureType || undefined,
+      incidentYear,
+      reportedYear,
       action: historyAction || undefined,
       actor: historyActor.trim() || undefined,
       from: historyFrom || undefined,
@@ -1081,6 +1122,8 @@ export function CpcaCasesPage({
       status,
       detailedViolenceType,
       procedureType,
+      incidentYear,
+      reportedYear,
       historyAction,
       historyActor,
       historyFrom,
@@ -1091,7 +1134,7 @@ export function CpcaCasesPage({
   );
   const historyQuery = useCpcaCaseHistory(
     historyFilters,
-    canAccessByRole && !isSmifWorkflow,
+    canAccessByRole && !isSmifWorkflow && historyExpanded,
   );
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1257,6 +1300,16 @@ export function CpcaCasesPage({
 
   const items = casesQuery.data?.items ?? [];
   const totalItems = Number(casesQuery.data?.total ?? 0);
+  const hasReportFilters = Boolean(
+    q ||
+    localityId ||
+    status ||
+    detailedViolenceType ||
+    procedureType ||
+    validationStatus ||
+    incidentYear ||
+    reportedYear,
+  );
   const historyItems = ((historyQuery.data as any)?.items ?? []) as any[];
   const historyTotalItems = Number((historyQuery.data as any)?.total ?? 0);
   const pendingSummaryData = pendingSummaryQuery.data as
@@ -1507,6 +1560,8 @@ export function CpcaCasesPage({
     detailedViolenceType,
     procedureType,
     validationStatus,
+    incidentYear,
+    reportedYear,
     historyAction,
     historyActor,
     historyFrom,
@@ -1695,16 +1750,6 @@ export function CpcaCasesPage({
       />
     );
   }
-  if (casesQuery.isLoading) return <SkeletonState />;
-  if (casesQuery.isError) {
-    return (
-      <ErrorState
-        error={casesQuery.error}
-        onRetry={() => casesQuery.refetch()}
-      />
-    );
-  }
-
   const openCreate = () => {
     if (!canCreateCase) return;
     setIsCreateMode(true);
@@ -3666,14 +3711,26 @@ export function CpcaCasesPage({
           display: "grid",
           gridTemplateColumns: {
             xs: "1fr",
-            md: canValidateCpcaCase
-              ? "repeat(3, minmax(0, 1fr))"
-              : "repeat(2, minmax(0, 1fr))",
+            sm: "repeat(2, minmax(0, 1fr))",
+            lg: `repeat(${canValidateCpcaCase ? 4 : 3}, minmax(0, 1fr))`,
           },
-          gap: 2,
+          gap: { xs: 1, sm: 2 },
           mb: 2,
         }}
       >
+        <ReportKpiCard
+          title="Total de Reportes"
+          value={
+            casesQuery.isLoading
+              ? "..."
+              : casesQuery.isError
+                ? "—"
+                : totalItems.toLocaleString("pt-BR")
+          }
+          description="Conforme os filtros da lista"
+          icon={<ListAltOutlinedIcon fontSize="small" />}
+        />
+
         <ReportKpiCard
           title="Procedimentos administrativos"
           value={procedureSummaryQuery.isLoading ? "..." : procedureCaseCount}
@@ -3756,7 +3813,7 @@ export function CpcaCasesPage({
               label="Número do caso"
               value={q}
               onChange={(e) => updateParam("q", e.target.value)}
-              sx={{ minWidth: 200 }}
+              sx={{ minWidth: { xs: 0, md: 200 } }}
             />
             {showLocalityFilter && (
               <TextField
@@ -3765,7 +3822,7 @@ export function CpcaCasesPage({
                 label="OM"
                 value={localityId}
                 onChange={(e) => updateParam("localityId", e.target.value)}
-                sx={{ minWidth: 220 }}
+                sx={{ minWidth: { xs: 0, md: 220 } }}
                 SelectProps={{ MenuProps: LONG_SELECT_MENU_PROPS }}
               >
                 <MenuItem value="">Todas</MenuItem>
@@ -3784,7 +3841,7 @@ export function CpcaCasesPage({
               onChange={(e) =>
                 updateParam("detailedViolenceType", e.target.value)
               }
-              sx={{ minWidth: 280 }}
+              sx={{ minWidth: { xs: 0, md: 280 } }}
               SelectProps={{ MenuProps: LONG_SELECT_MENU_PROPS }}
             >
               <MenuItem value="">Todos</MenuItem>
@@ -3800,7 +3857,7 @@ export function CpcaCasesPage({
               label="Status"
               value={status}
               onChange={(e) => updateParam("status", e.target.value)}
-              sx={{ minWidth: 200 }}
+              sx={{ minWidth: { xs: 0, md: 200 } }}
             >
               <MenuItem value="">Todos</MenuItem>
               {STATUS_OPTIONS.map((item) => (
@@ -3815,7 +3872,7 @@ export function CpcaCasesPage({
               label="Procedimento administrativo"
               value={procedureType}
               onChange={(e) => updateParam("procedureType", e.target.value)}
-              sx={{ minWidth: 180 }}
+              sx={{ minWidth: { xs: 0, md: 180 } }}
             >
               <MenuItem value="">Todos</MenuItem>
               {PROCEDURE_OPTIONS.map((item) => (
@@ -3833,13 +3890,50 @@ export function CpcaCasesPage({
                 onChange={(e) =>
                   updateParam("validationStatus", e.target.value)
                 }
-                sx={{ minWidth: 170 }}
+                sx={{ minWidth: { xs: 0, md: 170 } }}
               >
                 <MenuItem value="">Todas</MenuItem>
                 <MenuItem value="PENDING">A validar</MenuItem>
                 <MenuItem value="VALIDATED">Validadas</MenuItem>
               </TextField>
             )}
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns:
+                  "repeat(auto-fit, minmax(min(100%, 146px), 1fr))",
+                gap: 1,
+                width: { xs: "100%", md: 324 },
+              }}
+            >
+              {[
+                {
+                  key: "incidentYear",
+                  label: "Ano do fato",
+                  value: incidentYearInput,
+                },
+                {
+                  key: "reportedYear",
+                  label: "Ano da notificação",
+                  value: reportedYearInput,
+                },
+              ].map(({ key, label, value }) => (
+                <TextField
+                  key={key}
+                  size="small"
+                  label={label}
+                  placeholder="AAAA"
+                  value={value}
+                  onChange={(event) =>
+                    updateParam(key, event.target.value.replace(/\D/g, ""))
+                  }
+                  slotProps={{
+                    inputLabel: { shrink: true },
+                    htmlInput: { inputMode: "numeric", maxLength: 4 },
+                  }}
+                />
+              ))}
+            </Box>
             <Button variant="text" onClick={clearFilters}>
               Limpar
             </Button>
@@ -3849,10 +3943,21 @@ export function CpcaCasesPage({
 
       <Card>
         <CardContent>
-          {items.length === 0 ? (
+          {casesQuery.isLoading ? (
+            <SkeletonState />
+          ) : casesQuery.isError ? (
+            <ErrorState
+              error={casesQuery.error}
+              onRetry={() => casesQuery.refetch()}
+            />
+          ) : items.length === 0 ? (
             <EmptyState
               title="Nenhuma notificação"
-              description={`Registre a primeira ocorrência de ${workflowLabel} para iniciar o acompanhamento.`}
+              description={
+                hasReportFilters
+                  ? "Nenhum reporte corresponde aos filtros aplicados."
+                  : `Registre a primeira ocorrência de ${workflowLabel} para iniciar o acompanhamento.`
+              }
             />
           ) : (
             <>
@@ -4167,8 +4272,30 @@ export function CpcaCasesPage({
       </Card>
 
       {!isSmifWorkflow && (
-        <Card sx={{ mt: 2, mb: 2 }}>
-          <CardContent>
+        <Accordion
+          disableGutters
+          expanded={historyExpanded}
+          onChange={(_event, expanded) => setHistoryExpanded(expanded)}
+          slotProps={{ transition: { unmountOnExit: true } }}
+          sx={{ my: 2, borderRadius: 1, "&::before": { display: "none" } }}
+        >
+          <AccordionSummary
+            id="cpca-history-summary"
+            aria-controls="cpca-history-panel"
+            expandIcon={<ExpandMoreRoundedIcon />}
+            sx={{ px: 2, minHeight: 56 }}
+          >
+            <Typography
+              component="span"
+              sx={{
+                typography: { xs: "subtitle1", sm: "h6" },
+                fontWeight: 800,
+              }}
+            >
+              Histórico de modificações
+            </Typography>
+          </AccordionSummary>
+          <AccordionDetails sx={{ px: 2, pt: 0, pb: 2 }}>
             <Stack spacing={2}>
               <Stack
                 direction={{ xs: "column", md: "row" }}
@@ -4176,17 +4303,19 @@ export function CpcaCasesPage({
                 alignItems={{ xs: "flex-start", md: "center" }}
                 spacing={1.5}
               >
-                <Box>
-                  <Typography variant="h6" fontWeight={800}>
-                    Histórico de modificações
-                  </Typography>
+                {historyQuery.isSuccess && (
                   <Typography variant="body2" color="text.secondary">
                     {historyTotalItems} registro
                     {historyTotalItems === 1 ? "" : "s"}
                   </Typography>
-                </Box>
+                )}
                 {historyQuery.isFetching && (
-                  <Stack direction="row" spacing={1} alignItems="center">
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    alignItems="center"
+                    role="status"
+                  >
                     <CircularProgress size={16} />
                     <Typography variant="body2" color="text.secondary">
                       Atualizando
@@ -4257,7 +4386,7 @@ export function CpcaCasesPage({
                 <Alert severity="error">
                   Não foi possível carregar o histórico.
                 </Alert>
-              ) : historyItems.length === 0 && !historyQuery.isLoading ? (
+              ) : historyQuery.isPending ? null : historyItems.length === 0 ? (
                 <EmptyState
                   title="Nenhuma modificação encontrada"
                   description="Sem registros para os critérios atuais."
@@ -4380,23 +4509,23 @@ export function CpcaCasesPage({
                 </Box>
               )}
             </Stack>
-          </CardContent>
-          {historyTotalItems > 0 && (
-            <TablePagination
-              component="div"
-              count={historyTotalItems}
-              page={historyPage}
-              onPageChange={handleHistoryPageChange}
-              rowsPerPage={historyPageSize}
-              onRowsPerPageChange={handleHistoryPageSizeChange}
-              rowsPerPageOptions={[10, 20, 50]}
-              labelRowsPerPage="Registros por página"
-              labelDisplayedRows={({ from, to, count }) =>
-                `${from}-${to} de ${count !== -1 ? count : `mais de ${to}`}`
-              }
-            />
-          )}
-        </Card>
+            {historyTotalItems > 0 && (
+              <TablePagination
+                component="div"
+                count={historyTotalItems}
+                page={historyPage}
+                onPageChange={handleHistoryPageChange}
+                rowsPerPage={historyPageSize}
+                onRowsPerPageChange={handleHistoryPageSizeChange}
+                rowsPerPageOptions={[10, 20, 50]}
+                labelRowsPerPage="Registros por página"
+                labelDisplayedRows={({ from, to, count }) =>
+                  `${from}-${to} de ${count !== -1 ? count : `mais de ${to}`}`
+                }
+              />
+            )}
+          </AccordionDetails>
+        </Accordion>
       )}
 
       <Drawer

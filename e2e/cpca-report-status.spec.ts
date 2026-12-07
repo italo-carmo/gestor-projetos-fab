@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-function report(id: string, status: string) {
+function report(
+  id: string,
+  status: string,
+  incidentDate: string | null = "2026-11-09T12:00:00Z",
+  reportedAt = "2026-11-10T12:00:00Z",
+) {
   return {
     id,
     caseNumber: id,
@@ -17,8 +22,8 @@ function report(id: string, status: string) {
     victimRank: "SOLDADO",
     victimGender: "FEMININO",
     victimIsNotifier: true,
-    reportedAt: "2026-11-10T12:00:00Z",
-    incidentDate: "2026-11-09T12:00:00Z",
+    reportedAt,
+    incidentDate,
     updatedAt: "2026-11-11T12:00:00Z",
     processOpened: true,
     procedureType: "IPM",
@@ -34,13 +39,17 @@ function report(id: string, status: string) {
   };
 }
 
-async function setup(page: Page, scope = "CPCA") {
-  const rows = [
+async function setup(
+  page: Page,
+  scope = "CPCA",
+  reports = [
     report("ABERTO", "INVESTIGATION"),
     report("TRIAGEM", "RECEIVED"),
     report("FECHADO", "CONCLUDED"),
     report("LEGADO", "ARCHIVED"),
-  ].map((row) => ({ ...row, workflowScope: scope }));
+  ],
+) {
+  const rows = reports.map((row) => ({ ...row, workflowScope: scope }));
   const writes: Record<string, unknown>[] = [];
   const statusOf = (row: { status: string }) =>
     ["CONCLUDED", "ARCHIVED"].includes(row.status)
@@ -53,6 +62,8 @@ async function setup(page: Page, scope = "CPCA") {
     const url = new URL(request.url());
     const path = url.pathname;
     const filter = url.searchParams.get("status");
+    const incidentYear = url.searchParams.get("incidentYear");
+    const reportedYear = url.searchParams.get("reportedYear");
     let body: unknown = { items: [], total: 0 };
     if (path.endsWith("/auth/me"))
       body = {
@@ -93,9 +104,21 @@ async function setup(page: Page, scope = "CPCA") {
         body = created;
       } else {
         const filteredRows = rows.filter(
-          (row) => !filter || statusOf(row) === filter,
+          (row) =>
+            (!filter || statusOf(row) === filter) &&
+            (!incidentYear || row.incidentDate?.slice(0, 4) === incidentYear) &&
+            (!reportedYear || row.reportedAt.slice(0, 4) === reportedYear),
         );
-        body = { items: filteredRows, total: filteredRows.length };
+        const pageSize = url.searchParams.get("pageSize") ?? "20";
+        const start =
+          (Number(url.searchParams.get("page") ?? 1) - 1) * Number(pageSize);
+        body = {
+          items:
+            pageSize === "all"
+              ? filteredRows
+              : filteredRows.slice(start, start + Number(pageSize)),
+          total: filteredRows.length,
+        };
       }
     } else {
       const row = rows.find((item) => path.endsWith(`/${item.id}`));
@@ -116,7 +139,126 @@ async function setup(page: Page, scope = "CPCA") {
   return { writes };
 }
 
+test("CPCA: carrega o histórico ao expandir a seção", async ({ page }) => {
+  await setup(page);
+  let historyRequests = 0;
+  await page.route(/\/cpca-cases\/history(?:\?|$)/, async (route) => {
+    historyRequests += 1;
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            id: "history-1",
+            createdAt: "2026-11-11T12:00:00Z",
+            case: { caseNumber: "ABERTO" },
+            actionLabel: "Atualização",
+            summary: "Alteração de demonstração",
+          },
+        ],
+        total: 1,
+      },
+    });
+  });
+  await page.goto("/cpca-cases");
+
+  const summary = page.getByRole("button", {
+    name: "Histórico de modificações",
+    exact: true,
+  });
+  const panel = page.getByRole("region", {
+    name: "Histórico de modificações",
+    exact: true,
+  });
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("ABERTO", { exact: true })).toBeVisible();
+  await expect(panel).toBeHidden();
+  expect(historyRequests).toBe(0);
+
+  await summary.locator("svg").click();
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.getByText("Alteração de demonstração")).toBeVisible();
+  expect(historyRequests).toBe(1);
+
+  await summary.press("Enter");
+  await expect(panel).toBeHidden();
+  await summary.press("Space");
+  await expect(panel).toBeVisible();
+  await page.reload();
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
+  await expect(panel).toBeHidden();
+});
+
 for (const scope of ["CPCA", "SMIF"]) {
+  test(`${scope}: combina os anos do fato e da notificação e conta todos os resultados`, async ({
+    page,
+  }) => {
+    const reports = [
+      report("AMBOS-OS-ANOS", "RECEIVED", "2024-12-31", "2025-01-01"),
+      report("SOMENTE-ANO-DO-FATO", "RECEIVED", "2024-07-10", "2024-08-02"),
+      report(
+        "SOMENTE-ANO-DA-NOTIFICACAO",
+        "RECEIVED",
+        "2025-04-01",
+        "2025-05-15",
+      ),
+      report("FATO-SEM-DATA", "RECEIVED", null, "2025-03-04"),
+      ...Array.from({ length: 20 }, (_, index) =>
+        report(`REPORTE-2026-${index + 1}`, "RECEIVED"),
+      ),
+    ];
+    await setup(page, scope, reports);
+    await page.goto(
+      `/cpca-cases?page=2${scope === "SMIF" ? "&scope=SMIF" : ""}`,
+    );
+
+    const total = page
+      .getByText("Total de Reportes", { exact: true })
+      .locator("../..")
+      .getByRole("heading", { level: 4 });
+    const incidentYear = page.getByRole("textbox", { name: "Ano do fato" });
+    const reportedYear = page.getByRole("textbox", {
+      name: "Ano da notificação",
+    });
+
+    await expect(total).toHaveText("24");
+    await expect(page.getByText("21-24 de 24")).toBeVisible();
+
+    await incidentYear.fill("2024");
+    await expect(page).toHaveURL(/incidentYear=2024/);
+    await expect(page).toHaveURL(/page=1/);
+    await expect(total).toHaveText("2");
+
+    await reportedYear.fill("2025");
+    await expect(total).toHaveText("1");
+    await expect(
+      page.getByText("AMBOS-OS-ANOS", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("FATO-SEM-DATA", { exact: true })).toHaveCount(
+      0,
+    );
+    await page.reload();
+    await expect(incidentYear).toHaveValue("2024");
+    await expect(reportedYear).toHaveValue("2025");
+
+    await incidentYear.clear();
+    await expect(total).toHaveText("3");
+    await expect(
+      page.getByText("FATO-SEM-DATA", { exact: true }),
+    ).toBeVisible();
+
+    await incidentYear.fill("2024");
+    await reportedYear.fill("2026");
+    await expect(total).toHaveText("0");
+    await expect(
+      page.getByText("Nenhum reporte corresponde aos filtros aplicados."),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Limpar", exact: true }).click();
+    await expect(total).toHaveText("24");
+    await expect(incidentYear).toHaveValue("");
+    await expect(reportedYear).toHaveValue("");
+  });
+
   test(`${scope}: adiciona vítimas com ocorrências próprias, salva, reabre e remove mantendo os dados`, async ({
     page,
   }, testInfo) => {
