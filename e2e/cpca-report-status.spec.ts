@@ -83,7 +83,12 @@ async function setup(
     else if (path.endsWith("/localities")) body = [rows[0].locality];
     else if (path.endsWith("/locality-options"))
       body = { items: [rows[0].locality] };
-    else if (path.endsWith("/postos/options"))
+    else if (path.endsWith("/military-lookup")) {
+      body = {
+        identifier: request.postDataJSON().saram,
+        fullName: "Marina Exemplo",
+      };
+    } else if (path.endsWith("/postos/options"))
       body = { items: [{ name: "CAPITAO" }, { name: "SOLDADO" }] };
     else if (path.endsWith("/cpca-cases/stats"))
       body = {
@@ -450,6 +455,7 @@ for (const scope of ["CPCA", "SMIF"]) {
     ).toBeVisible();
 
     await incidentYear.fill("2024");
+    await expect(total).toHaveText("1");
     await reportedYear.fill("2026");
     await expect(total).toHaveText("0");
     await expect(
@@ -495,6 +501,23 @@ for (const scope of ["CPCA", "SMIF"]) {
     await expect(
       second.getByRole("combobox", { name: /^Posto\/grad/ }),
     ).toHaveAttribute("aria-invalid", "true");
+    await expect(
+      page.getByText("Identificação pendente no reporte · acusado, vítima 1."),
+    ).toBeVisible();
+    await second.getByRole("radio", { name: "Militar" }).check();
+    await second.getByLabel("SARAM").fill("0123456");
+    await second.getByRole("button", { name: "Buscar militar" }).click();
+    await expect(
+      second.getByText("Marina Exemplo", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Salvar alterações", exact: true })
+      .click();
+    await expect(
+      page.getByText("Vítima 2 — Busque o SARAM e confirme o nome."),
+    ).toBeVisible();
+    expect(writes).toHaveLength(0);
+    await second.getByRole("button", { name: "Confirmar nome" }).click();
     await page
       .getByRole("button", { name: "Salvar alterações", exact: true })
       .click();
@@ -726,11 +749,22 @@ test("CPCA permite concluir a sindicância e o procedimento posterior antes do p
     .getByRole("option", { name: "Discriminação", exact: true })
     .click();
   await page.keyboard.press("Escape");
-  await select(/^Posto\/grad\. acusado/, "CAPITAO");
-  await drawer
-    .getByRole("region", { name: "Vítima 1", exact: true })
-    .getByRole("combobox", { name: /^Posto\/grad/ })
-    .click();
+  const accused = drawer.getByRole("group", {
+    name: "Identificação do acusado",
+    exact: true,
+  });
+  await accused.getByRole("radio", { name: "Civil" }).check();
+  await accused.getByLabel("CPF").fill("11111111111");
+  await expect(accused.getByText("Informe um CPF válido.")).toBeVisible();
+  await accused.getByLabel("CPF").fill("52998224725");
+  await expect(accused.getByLabel("CPF")).toHaveValue("529.982.247-25");
+  await accused.getByLabel("Nome completo").fill("Vicente Exemplo");
+  const victim = drawer.getByRole("region", { name: "Vítima 1", exact: true });
+  await victim.getByRole("radio", { name: "Militar" }).check();
+  await victim.getByLabel("SARAM").fill("0123456");
+  await victim.getByRole("button", { name: "Buscar militar" }).click();
+  await victim.getByRole("button", { name: "Confirmar nome" }).click();
+  await victim.getByRole("combobox", { name: /^Posto\/grad/ }).click();
   await page.getByRole("option", { name: "SOLDADO", exact: true }).click();
   await drawer
     .getByRole("button", { name: /2\) Acolhimento e proteção/ })
@@ -762,6 +796,20 @@ test("CPCA permite concluir a sindicância e o procedimento posterior antes do p
     .click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toMatchObject({
+    accusedIdentity: {
+      kind: "CIVIL",
+      identifier: "52998224725",
+      fullName: "Vicente Exemplo",
+    },
+    victims: [
+      {
+        identity: {
+          kind: "MILITAR",
+          identifier: "0123456",
+          fullName: "Marina Exemplo",
+        },
+      },
+    ],
     detailedViolenceTypes: ["ASSEDIO_MORAL", "DISCRIMINACAO"],
     procedureType: "SINDICANCIA",
     status: "CONCLUDED",
@@ -829,4 +877,114 @@ test("indicadores e gráfico separam somente em apuração e concluído", async 
   await expect(
     page.getByText(/Arquivadas|arquivadas|Arquivada/, { exact: false }),
   ).toHaveCount(0);
+});
+
+test("estatísticas de envolvidos abrem o reporte no fluxo de origem", async ({
+  page,
+}, testInfo) => {
+  await setup(page, "ALL", [
+    report("CPCA-EXEMPLO-01", "RECEIVED"),
+    { ...report("SMIF-EXEMPLO-02", "RECEIVED"), workflowScope: "SMIF" },
+  ]);
+  await page.route("**/participant-stats*", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: "1",
+            role: "VICTIM",
+            kind: "MILITAR",
+            fullName: "Marina Exemplo",
+            ending: "3456",
+            cases: [
+              {
+                id: "CPCA-EXEMPLO-01",
+                caseNumber: "CPCA-EXEMPLO-01",
+                workflowScope: "CPCA",
+              },
+              {
+                id: "SMIF-EXEMPLO-02",
+                caseNumber: "SMIF-EXEMPLO-02",
+                workflowScope: "SMIF",
+              },
+            ],
+          },
+          {
+            id: "3",
+            role: "VICTIM",
+            kind: "CIVIL",
+            fullName: "Joana Exemplo",
+            ending: "7735",
+            cases: [
+              {
+                id: "CPCA-EXEMPLO-01",
+                caseNumber: "CPCA-EXEMPLO-01",
+                workflowScope: "CPCA",
+              },
+            ],
+          },
+          {
+            id: "2",
+            role: "ACCUSED",
+            kind: "CIVIL",
+            fullName: "Vicente Exemplo",
+            ending: "4725",
+            cases: [
+              {
+                id: "CPCA-EXEMPLO-01",
+                caseNumber: "CPCA-EXEMPLO-01",
+                workflowScope: "CPCA",
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/complaint-participants");
+  await page.getByRole("tab", { name: "Acusados" }).click();
+  await expect(page.getByText("Vicente Exemplo")).toBeVisible();
+  await page.getByRole("tab", { name: "Vítimas" }).click();
+  await page
+    .getByRole("button", { name: /Marina Exemplo.*2 reportes/ })
+    .click();
+  await expect(
+    page
+      .locator(".MuiCollapse-entered")
+      .getByRole("link", { name: "SMIF-EXEMPLO-02" }),
+  ).toBeVisible();
+  await page.screenshot({
+    animations: "disabled",
+    path: testInfo.outputPath("estatisticas-desktop.png"),
+  });
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.reload();
+  await page
+    .getByRole("button", { name: /Marina Exemplo.*2 reportes/ })
+    .click();
+  await expect(
+    page
+      .locator(".MuiCollapse-entered")
+      .getByRole("link", { name: "SMIF-EXEMPLO-02" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "SMIF-EXEMPLO-02" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    animations: "disabled",
+    path: testInfo.outputPath("estatisticas-320.png"),
+  });
+  await page.getByRole("link", { name: "SMIF-EXEMPLO-02" }).click();
+  const drawer = page.locator(".MuiDrawer-paperAnchorRight");
+  await expect(
+    drawer.getByText("Identificação pendente no reporte · acusado, vítima 1."),
+  ).toBeVisible();
+  await expect(
+    drawer.getByText("SMIF-EXEMPLO-02", { exact: false }).first(),
+  ).toBeVisible();
 });

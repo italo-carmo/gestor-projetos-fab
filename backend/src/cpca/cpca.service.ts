@@ -20,7 +20,12 @@ import {
   getCpcaCaseInconsistencies,
   type CpcaCaseInconsistency,
 } from './cpca-case-inconsistency';
-import { ComplaintSummaryPrivacyService } from './complaint-summary-privacy.service';
+import { FabLdapService } from '../ldap/fab-ldap.service';
+import {
+  rankParticipants,
+  resolveParticipants,
+  type Participant,
+} from './complaint-participants';
 import {
   inferComplaintType,
   parseComplaintViolenceTypeFilter,
@@ -319,9 +324,82 @@ export class CpcaService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     @Optional()
-    private readonly complaintSummaryPrivacy?: ComplaintSummaryPrivacyService,
+    private readonly fabLdap?: FabLdapService,
     @Optional() private readonly mail?: MailService,
   ) {}
+
+  async lookupMilitary(
+    saram: string,
+    user: RbacUser | undefined,
+    context = CPCA_WORKFLOW_CONTEXT,
+  ) {
+    if (
+      user?.executiveHidePii ||
+      !['create', 'update'].some((action) =>
+        hasPermission(user, context.resource, action),
+      )
+    ) {
+      throwError('RBAC_FORBIDDEN');
+    }
+    if (!this.fabLdap)
+      throwError('VALIDATION_ERROR', { reason: 'LDAP_UNREACHABLE' });
+    const profile = await this.fabLdap.lookupBySaram(saram);
+    const fullName = profile?.name?.trim().replace(/\s+/g, ' ');
+    if (!fullName || profile?.numeroOrdem !== saram) {
+      throwError('VALIDATION_ERROR', { reason: 'SARAM_NOT_FOUND' });
+    }
+    return { identifier: saram, fullName };
+  }
+
+  async participantStats(
+    user: RbacUser,
+    context = CPCA_WORKFLOW_CONTEXT,
+    localityId?: string,
+  ) {
+    const report = await this.buildReportListWhere(
+      { scope: 'ALL', localityId },
+      user,
+      context,
+    );
+    if (user.executiveHidePii) {
+      const counts = await this.prisma.complaintParticipant.groupBy({
+        by: ['role', 'kind', 'identifier'],
+        where: { report },
+        _count: { _all: true },
+      });
+      const distribution = new Map<
+        string,
+        { role: Participant['role']; reports: number; people: number }
+      >();
+      for (const { role, _count } of counts) {
+        const key = role + _count._all;
+        const bucket = distribution.get(key) ?? {
+          role,
+          reports: _count._all,
+          people: 0,
+        };
+        bucket.people++;
+        distribution.set(key, bucket);
+      }
+      return {
+        distribution: [...distribution.values()].sort(
+          (a, b) => b.reports - a.reports,
+        ),
+      };
+    }
+    const rows = await this.prisma.complaintParticipant.findMany({
+      where: { report },
+      orderBy: [
+        { report: { reportedAt: 'desc' } },
+        { caseId: 'asc' },
+        { slot: 'asc' },
+      ],
+      include: {
+        report: { select: { id: true, caseNumber: true, workflowScope: true } },
+      },
+    });
+    return { items: rankParticipants(rows) };
+  }
 
   async localityOptions(
     user?: RbacUser,
@@ -429,7 +507,7 @@ export class CpcaService {
     return {
       items: (items ?? []).map((item: any) => {
         const caseId = String(item?.id ?? '');
-        const serialized = this.serializeComplaint(item);
+        const serialized = this.serializeComplaint(item, user);
         const cipavdCommentsSummary =
           cipavdSummaryByCaseId.get(caseId) ?? this.buildEmptyCipavdSummary();
         const viewerNotification = shouldTrackViewerNotifications
@@ -847,7 +925,7 @@ export class CpcaService {
         totalCount: Number(totalCount ?? 0),
       },
       pendingItems: (pendingItems ?? []).map((item: any) => {
-        const serialized = this.serializeComplaint(item);
+        const serialized = this.serializeComplaint(item, user);
         return {
           id: serialized.id,
           caseNumber: serialized.caseNumber,
@@ -925,7 +1003,9 @@ export class CpcaService {
       summary: {
         procedureCaseCount: Number(procedureCaseCount ?? 0),
       },
-      items: (items ?? []).map((item: any) => this.serializeComplaint(item)),
+      items: (items ?? []).map((item: any) =>
+        this.serializeComplaint(item, user),
+      ),
     };
   }
 
@@ -1030,7 +1110,7 @@ export class CpcaService {
       },
     });
     const items = (rawItems ?? []).map((item: any) =>
-      this.serializeComplaint(item),
+      this.serializeComplaint(item, user),
     );
 
     const statusCounter = new Map<string, number>(
@@ -1919,6 +1999,7 @@ export class CpcaService {
     const item = await complaintModel.findUnique({
       where: { id },
       include: {
+        participants: true,
         om: { select: { id: true, code: true, name: true } },
         locality: { select: { id: true, code: true, name: true } },
         cipavdThreads: {
@@ -1973,7 +2054,7 @@ export class CpcaService {
     const cipavdAccess = await this.resolveCipavdAccess(item, user);
     const viewerNotification = await this.markComplaintSeenRecord(item, user);
     return {
-      ...this.serializeComplaint(item),
+      ...this.serializeComplaint(item, user),
       viewerNotification,
       isNewForViewer: Boolean(viewerNotification?.isNew),
       cipavdComments: {
@@ -2043,6 +2124,7 @@ export class CpcaService {
     context: ComplaintWorkflowContext = CPCA_WORKFLOW_CONTEXT,
   ) {
     const workflowContext = this.resolveContext(context);
+    if (user?.executiveHidePii) throwError('RBAC_FORBIDDEN');
     const detailedViolenceTypes = this.cleanMultiSelect(
       payload.detailedViolenceTypes === undefined
         ? payload.detailedViolenceType
@@ -2223,6 +2305,9 @@ export class CpcaService {
     });
     const occurrenceForms = primaryVictim.occurrenceForms;
 
+    const participants = await resolveParticipants(payload, victims, (saram) =>
+      this.lookupMilitary(saram, user, workflowContext),
+    );
     const createData = {
       complaintType,
       notifierType: payload.notifierType ?? 'VITIMA',
@@ -2351,12 +2436,6 @@ export class CpcaService {
       archivedAt: status === 'CONCLUDED' ? new Date() : null,
     } as const;
 
-    await this.assertEvidenceSummaryPrivacy({
-      currentSummary: null,
-      nextSummary: createData.evidenceSummary,
-      override: payload.evidenceSummaryPrivacyOverride ?? false,
-    });
-
     let created: any = null;
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const nextCaseNumber = await this.generateCaseNumber(
@@ -2372,8 +2451,10 @@ export class CpcaService {
             createdBy: { connect: { id: actorId } },
             updatedBy: { connect: { id: actorId } },
             ...createData,
+            participants: { create: participants.rows },
           },
           include: {
+            participants: true,
             om: { select: { id: true, code: true, name: true } },
             locality: { select: { id: true, code: true, name: true } },
           },
@@ -2423,7 +2504,7 @@ export class CpcaService {
       },
     });
 
-    return this.serializeComplaint(created);
+    return this.serializeComplaint(created, user);
   }
 
   async update(
@@ -2456,6 +2537,8 @@ export class CpcaService {
         victimIsNotifier: true,
         victimRank: true,
         victims: true,
+        participants: true,
+        participantVersion: true,
         victimGender: true,
         victimAgeRange: true,
         notifierRank: true,
@@ -2761,7 +2844,29 @@ export class CpcaService {
           ? this.cleanOptional(current.archiveReason)
           : this.cleanOptional(payload.archiveReason)
         : null;
+    if (
+      user?.executiveHidePii &&
+      (payload.accusedIdentity ||
+        payload.victims?.some((row) => row.identity) ||
+        payload.evidenceSummary !== undefined)
+    ) {
+      throwError('RBAC_FORBIDDEN');
+    }
     const victims = resolveComplaintVictims(payload, current);
+    const participants = await resolveParticipants(
+      payload,
+      victims,
+      (saram) => this.lookupMilitary(saram, user, workflowContext),
+      current,
+    );
+    if (user?.executiveHidePii && participants.changed)
+      throwError('RBAC_FORBIDDEN');
+    if (
+      payload.participantVersion !== undefined &&
+      payload.participantVersion !== current.participantVersion
+    ) {
+      throwError('VALIDATION_ERROR', { reason: 'PARTICIPANTS_CHANGED' });
+    }
     const primaryVictim = victims[0];
     const notifyingVictim =
       victims.find((victim) => victim.isNotifier) ?? primaryVictim;
@@ -2814,14 +2919,8 @@ export class CpcaService {
       procedureCurrentSituation: nextProcedureCurrentSituation,
     });
 
-    await this.assertEvidenceSummaryPrivacy({
-      currentSummary: current.evidenceSummary ?? null,
-      nextSummary: nextEvidenceSummary,
-      override: payload.evidenceSummaryPrivacyOverride ?? false,
-    });
-
-    const updated = await complaintModel.update({
-      where: { id },
+    const updateOperation = complaintModel.update({
+      where: { id, participantVersion: current.participantVersion },
       data: {
         om: nextLocalityId ? { connect: { id: nextLocalityId } } : undefined,
         locality: { disconnect: true },
@@ -2846,6 +2945,10 @@ export class CpcaService {
         victimGender: nextVictimGender,
         victimAgeRange: nextVictimAgeRange,
         victims,
+        ...(participants.changed && {
+          participants: { deleteMany: {}, create: participants.rows },
+          participantVersion: { increment: 1 },
+        }),
         victimIsNotifier: notifierProfile.victimIsNotifier,
         notifierRank: notifierProfile.notifierRank,
         notifierGender: notifierProfile.notifierGender,
@@ -3010,12 +3113,31 @@ export class CpcaService {
         updatedBy: { connect: { id: actorId } },
       },
       include: {
+        participants: true,
         om: { select: { id: true, code: true, name: true } },
         locality: { select: { id: true, code: true, name: true } },
       },
     });
+    const updated = await updateOperation.catch((error: unknown) => {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throwError('VALIDATION_ERROR', { reason: 'PARTICIPANTS_CHANGED' });
+      }
+      throw error;
+    });
 
     const changedFields = this.buildComplaintCaseAuditChanges(current, updated);
+    if (participants.changed) {
+      changedFields.push({
+        field: 'participants',
+        label: 'Identificação dos envolvidos',
+        type: 'modified',
+        previous: null,
+        next: null,
+      });
+    }
     const shouldInvalidateValidation =
       workflowContext.workflowScope === 'CPCA' &&
       Boolean(current.validatedAt) &&
@@ -3031,6 +3153,7 @@ export class CpcaService {
             validatedByEmail: null,
           },
           include: {
+            participants: true,
             om: { select: { id: true, code: true, name: true } },
             locality: { select: { id: true, code: true, name: true } },
           },
@@ -3071,13 +3194,11 @@ export class CpcaService {
         changedFields,
         validationInvalidated: shouldInvalidateValidation,
         validationVersion: finalUpdated.validationVersion,
-        evidenceSummaryPrivacyOverride:
-          payload.evidenceSummaryPrivacyOverride ?? false,
       },
     });
 
     return {
-      ...this.serializeComplaint(finalUpdated),
+      ...this.serializeComplaint(finalUpdated, user),
     };
   }
 
@@ -3125,7 +3246,7 @@ export class CpcaService {
 
     if (current.validatedAt) {
       return {
-        ...this.serializeComplaint(current),
+        ...this.serializeComplaint(current, user),
         alreadyValidated: true,
       };
     }
@@ -3186,7 +3307,7 @@ export class CpcaService {
     });
 
     return {
-      ...this.serializeComplaint(updated),
+      ...this.serializeComplaint(updated, user),
       alreadyValidated: false,
     };
   }
@@ -4255,8 +4376,14 @@ export class CpcaService {
           {
             field,
             label: COMPLAINT_HISTORY_FIELD_LABELS[field] ?? field,
-            previous: this.normalizeAuditHistoryValue(previous),
-            next: this.normalizeAuditHistoryValue(next),
+            previous:
+              field === 'evidenceSummary'
+                ? null
+                : this.normalizeAuditHistoryValue(previous),
+            next:
+              field === 'evidenceSummary'
+                ? null
+                : this.normalizeAuditHistoryValue(next),
             type,
           },
         ];
@@ -5504,14 +5631,45 @@ export class CpcaService {
     return tokens.some((token) => haystack.includes(token));
   }
 
-  private serializeComplaint(item: any) {
+  private serializeComplaint(item: any, user?: RbacUser) {
+    const { participants, ...fields } = item;
+    const victimProfiles = readComplaintVictims(item);
+    const identified = (role: Participant['role'], slot: string) =>
+      (participants as Participant[] | undefined)?.some(
+        (p) => p.role === role && p.slot === slot,
+      );
+    const identityFor = (role: Participant['role'], slot: string) => {
+      if (user?.executiveHidePii) return null;
+      const row = (participants as Participant[] | undefined)?.find(
+        (p) => p.role === role && p.slot === slot,
+      );
+      return row
+        ? { kind: row.kind, identifier: row.identifier, fullName: row.fullName }
+        : null;
+    };
     const workflowScope = String(item?.workflowScope ?? 'CPCA');
     const procedureType = String(item?.procedureType ?? 'NOT_DEFINED');
     return {
-      ...item,
+      ...fields,
+      ...(user?.executiveHidePii && { evidenceSummary: null }),
+      ...(participants && {
+        missingIdentities: [
+          ...(!identified('ACCUSED', 'accused') ? ['acusado'] : []),
+          ...victimProfiles.flatMap((v, i) =>
+            identified('VICTIM', v.id) ? [] : [`vítima ${i + 1}`],
+          ),
+        ],
+      }),
+      ...(participants && {
+        accusedIdentity: identityFor('ACCUSED', 'accused'),
+      }),
       workflowScope,
       detailedViolenceTypes: readComplaintViolenceTypes(item),
-      victims: readComplaintVictims(item),
+      victims: victimProfiles.map((victim) =>
+        participants
+          ? { ...victim, identity: identityFor('VICTIM', victim.id) }
+          : victim,
+      ),
       processOpened:
         item?.processOpened ?? (procedureType !== 'NOT_DEFINED' ? true : null),
       status: syncWorkflowStatusWithProcedureSituation({
@@ -5602,32 +5760,6 @@ export class CpcaService {
         reason: 'DETAILED_VIOLENCE_TYPE_NOT_SELECTABLE',
       });
     }
-  }
-
-  private async assertEvidenceSummaryPrivacy(args: {
-    currentSummary: string | null | undefined;
-    nextSummary: string | null | undefined;
-    override: boolean;
-  }) {
-    if (!this.complaintSummaryPrivacy) return;
-    if (args.override) return;
-
-    const currentSummary = sanitizeText(String(args.currentSummary ?? ''));
-    const nextSummary = sanitizeText(String(args.nextSummary ?? ''));
-    if (!nextSummary) return;
-    if (currentSummary === nextSummary) return;
-
-    const review =
-      await this.complaintSummaryPrivacy.reviewSummary(nextSummary);
-    if (review.status !== 'flagged' || review.findings.length === 0) {
-      return;
-    }
-
-    throwError('VALIDATION_ERROR', {
-      field: 'evidenceSummary',
-      reason: 'AI_POSSIBLE_MILITARY_NAMES_DETECTED',
-      analysis: review,
-    });
   }
 
   private cleanMultiSelect(value?: string[] | string | null) {

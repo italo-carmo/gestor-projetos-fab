@@ -85,7 +85,25 @@ describe('CpcaService datas do reporte', () => {
     await service.create(
       {
         complaintType: 'MORAL',
-        aggressorRank: '1S',
+        accusedIdentity: {
+          kind: 'CIVIL',
+          identifier: '52998224725',
+          fullName: 'Acusado Teste',
+        },
+        victims: [
+          {
+            victimRank: 'Civil',
+            victimGender: 'FEMININO',
+            isNotifier: true,
+            occurrenceForms: [],
+            identity: {
+              kind: 'CIVIL',
+              identifier: '11144477735',
+              fullName: 'Vítima Teste',
+            },
+          },
+        ],
+        aggressorRank: 'Civil',
         aggressorGender: 'MASCULINO',
         victimRank: '2S',
         victimGender: 'FEMININO',

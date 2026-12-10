@@ -20,7 +20,10 @@ import type { RbacUser } from '../rbac/rbac.types';
 import { ROLE_COORDENACAO_CIPAVD } from '../rbac/role-access';
 import { AddCpcaCaseCommentDto } from './dto/add-cpca-case-comment.dto';
 import { CreateCpcaCaseCipavdThreadDto } from './dto/create-cpca-case-cipavd-thread.dto';
-import { CreateCpcaCaseDto } from './dto/create-cpca-case.dto';
+import {
+  CreateCpcaCaseDto,
+  LookupComplaintMilitaryDto,
+} from './dto/create-cpca-case.dto';
 import { FinalizeCpcaCaseCipavdThreadDto } from './dto/finalize-cpca-case-cipavd-thread.dto';
 import { ReopenCpcaCaseCipavdThreadDto } from './dto/reopen-cpca-case-cipavd-thread.dto';
 import { ResolveCpcaCaseCipavdThreadDto } from './dto/resolve-cpca-case-cipavd-thread.dto';
@@ -226,6 +229,24 @@ export class CpcaController {
       },
       user,
     );
+  }
+
+  @Get('participant-stats')
+  @RequirePermission('cpca_cases', 'view')
+  participantStats(
+    @CurrentUser() user: RbacUser,
+    @Query('localityId') localityId?: string,
+  ) {
+    return this.cpca.participantStats(user, undefined, localityId);
+  }
+
+  @Post('military-lookup')
+  @RequirePermission('cpca_cases', 'view')
+  lookupMilitary(
+    @Body() dto: LookupComplaintMilitaryDto,
+    @CurrentUser() user: RbacUser,
+  ) {
+    return this.cpca.lookupMilitary(dto.saram, user);
   }
 
   @Get(':id')

@@ -33,6 +33,7 @@ import { ManualCipavdPage } from "./pages/ManualCipavdPage";
 import { ComgepSituationRoomPage } from "./pages/ComgepSituationRoomPage";
 import { MissionsPage } from "./pages/MissionsPage";
 import { SocialCommunicationPage } from "./pages/SocialCommunicationPage";
+import { ComplaintParticipantStatsPage } from "./pages/ComplaintParticipantStatsPage";
 import { CpcaCasesPage } from "./pages/CpcaCasesPage";
 import { CpcaChecklistPage } from "./pages/CpcaChecklistPage";
 import { CpcaCommissionPage } from "./pages/CpcaCommissionPage";
@@ -316,6 +317,19 @@ function App() {
                       }
                     >
                       <CpcaCasesPage />
+                    </RequireRoleAccess>
+                  }
+                />
+                <Route
+                  path="/complaint-participants"
+                  element={
+                    <RequireRoleAccess
+                      allow={(user) =>
+                        canViewComplaintReports(user, "cpca_cases") ||
+                        canViewComplaintReports(user, "smif_complaints")
+                      }
+                    >
+                      <ComplaintParticipantStatsPage />
                     </RequireRoleAccess>
                   }
                 />

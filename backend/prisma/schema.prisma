@@ -1791,6 +1791,8 @@ model CpcComplaintCase {
   victimRank                       String
   victimGender                     CpcGender
   victimAgeRange                   String?
+  participants                     ComplaintParticipant[]
+  participantVersion               Int                       @default(0)
   victims                          Json?
   victimIsNotifier                 Boolean                   @default(true)
   notifierRank                     String                    @default("NAO INFORMADO")
@@ -1885,6 +1887,30 @@ model CpcComplaintCase {
   @@index([workflowScope, reportedAt])
   @@index([workflowScope, validatedAt])
   @@index([validatedById])
+}
+
+enum ComplaintParticipantRole {
+  VICTIM
+  ACCUSED
+}
+
+enum ComplaintParticipantKind {
+  MILITAR
+  CIVIL
+}
+
+model ComplaintParticipant {
+  caseId     String
+  role       ComplaintParticipantRole
+  slot       String
+  kind       ComplaintParticipantKind
+  identifier String
+  fullName   String
+  report     CpcComplaintCase         @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@id([caseId, role, slot])
+  @@unique([caseId, role, kind, identifier])
+  @@index([role, kind, identifier])
 }
 
 model CpcComplaintValidationLog {

@@ -89,9 +89,9 @@ Acesse **CPCA > Denúncias** e clique em **Nova notificação**.
 
 ### Etapa 1: Notificação e fato
 
-Preencha a OM, o tipo de assédio ou violência, o noticiante, as datas, o local da ocorrência, os dados genéricos do acusado e da vítima, a frequência, a relação funcional, a forma de ocorrência e o resumo do fato.
+Preencha a OM, o tipo de assédio ou violência, o noticiante, as datas, o local da ocorrência, a identificação do acusado e de cada vítima, a frequência, a relação funcional, a forma de ocorrência e o resumo do fato.
 
-Use apenas dados genéricos. Não informe nomes de pessoas no resumo.
+Para militares, busque pelo SARAM e confirme o nome. Para civis, informe o CPF e o nome completo. Use “Adicionar mais vítimas” para registrar cada pessoa.
 
 ![Nova denúncia - etapa 1](prints/12-denuncia-nova-etapa1-preenchida.png)
 

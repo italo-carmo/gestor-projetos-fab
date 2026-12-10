@@ -3679,7 +3679,7 @@ export function useCpcaCase(id: string, enabled = true) {
   return useQuery({
     queryKey: qk.cpcaCase(id || ""),
     queryFn: async () => {
-      const { data } = await api.get(`/cpca-cases/${id}`);
+      const { data } = await api.get(`/cpca-cases/${encodeURIComponent(id)}`);
       void qc.invalidateQueries({ queryKey: ["cpcaCases"] });
       void qc.invalidateQueries({ queryKey: ["menuUpdates"] });
       return data;
@@ -3760,6 +3760,7 @@ export function useCreateCpcaCase() {
     mutationFn: async (payload: Record<string, any>) =>
       (await api.post("/cpca-cases", payload)).data,
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["complaintParticipantStats"] });
       qc.invalidateQueries({ queryKey: ["cpcaCases"] });
       qc.invalidateQueries({ queryKey: ["cpcaCaseProcedureSummary"] });
       qc.invalidateQueries({ queryKey: ["cpcaCaseHistory"] });
@@ -3774,6 +3775,7 @@ export function useUpdateCpcaCase() {
     mutationFn: async (args: { id: string; payload: Record<string, any> }) =>
       (await api.put(`/cpca-cases/${args.id}`, args.payload)).data,
     onSuccess: (_data, args) => {
+      qc.invalidateQueries({ queryKey: ["complaintParticipantStats"] });
       qc.invalidateQueries({ queryKey: ["cpcaCases"] });
       qc.invalidateQueries({ queryKey: ["cpcaCaseProcedureSummary"] });
       qc.invalidateQueries({ queryKey: qk.cpcaCase(args.id) });
@@ -3803,6 +3805,7 @@ export function useDeleteCpcaCase() {
     mutationFn: async (id: string) =>
       (await api.delete(`/cpca-cases/${id}`)).data,
     onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["complaintParticipantStats"] });
       qc.invalidateQueries({ queryKey: ["cpcaCases"] });
       qc.invalidateQueries({ queryKey: ["cpcaCaseProcedureSummary"] });
       qc.invalidateQueries({ queryKey: qk.cpcaCase(id) });
@@ -4328,7 +4331,7 @@ export function useSmifComplaintCase(id: string, enabled = true) {
   return useQuery({
     queryKey: qk.smifComplaintCase(id || ""),
     queryFn: async () => {
-      const { data } = await api.get(`/smif-complaints/${id}`);
+      const { data } = await api.get(`/smif-complaints/${encodeURIComponent(id)}`);
       void qc.invalidateQueries({ queryKey: ["smifComplaints"] });
       void qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       void qc.invalidateQueries({ queryKey: ["menuUpdates"] });
@@ -4379,6 +4382,7 @@ export function useCreateSmifComplaintCase() {
     mutationFn: async (payload: Record<string, any>) =>
       (await api.post("/smif-complaints", payload)).data,
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["complaintParticipantStats"] });
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
       qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: ["smifComplaintProcedureSummary"] });
@@ -4396,6 +4400,7 @@ export function useUpdateSmifComplaintCase() {
     mutationFn: async (args: { id: string; payload: Record<string, any> }) =>
       (await api.put(`/smif-complaints/${args.id}`, args.payload)).data,
     onSuccess: (_data, args) => {
+      qc.invalidateQueries({ queryKey: ["complaintParticipantStats"] });
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
       qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: ["smifComplaintProcedureSummary"] });
@@ -4413,6 +4418,7 @@ export function useDeleteSmifComplaintCase() {
     mutationFn: async (id: string) =>
       (await api.delete(`/smif-complaints/${id}`)).data,
     onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["complaintParticipantStats"] });
       qc.invalidateQueries({ queryKey: ["smifComplaints"] });
       qc.invalidateQueries({ queryKey: qk.cpcaCases({ scope: "ALL" }) });
       qc.invalidateQueries({ queryKey: ["smifComplaintProcedureSummary"] });

@@ -125,8 +125,20 @@ const REASON_MESSAGES: Record<string, string> = {
     "Quando noticiante e vítima forem pessoas diferentes, informe o posto/graduação do noticiante.",
   NOTIFIER_GENDER_REQUIRED_WHEN_DIFFERENT:
     "Quando noticiante e vítima forem pessoas diferentes, informe o sexo do noticiante.",
-  AI_POSSIBLE_MILITARY_NAMES_DETECTED:
-    "A Inteligência Artificial identificou a presença de possíveis nomes no texto.",
+  INVALID_SARAM: "Informe os sete dígitos do SARAM.",
+  SARAM_NOT_FOUND: "Militar não encontrado. Confira o SARAM.",
+  LDAP_UNREACHABLE: "O diretório da FAB está indisponível. Tente novamente.",
+  LDAP_QUERY_FAILED: "Não foi possível consultar o diretório da FAB.",
+  INVALID_CPF: "Informe um CPF válido.",
+  FULL_NAME_REQUIRED: "Informe o nome completo do civil.",
+  PARTICIPANT_REQUIRED: "Preencha a identificação do acusado e de cada vítima.",
+  PARTICIPANT_RANK_MISMATCH:
+    "Confira se o posto ou graduação corresponde à identificação civil ou militar.",
+  CONFIRM_MILITARY_NAME:
+    "Busque o militar pelo SARAM e confirme o nome retornado.",
+  DUPLICATE_VICTIM_IDENTITY: "A mesma vítima foi informada mais de uma vez.",
+  PARTICIPANTS_CHANGED:
+    "Os envolvidos foram alterados por outra pessoa. Reabra o reporte para conferir os dados.",
   ACTIVITY_TYPE_IN_USE:
     "Este tipo não pode ser excluído porque já possui atividades vinculadas.",
   INVALID_STATUS_TRANSITION: "Transição de status inválida.",

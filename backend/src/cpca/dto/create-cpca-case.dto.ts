@@ -10,6 +10,8 @@ import {
   IsString,
   MaxLength,
   Min,
+  Matches,
+  IsObject,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -189,7 +191,31 @@ export const CPCA_RETALIATION_AGAINST_OPTIONS = [
   'NAO_OCORREU_RETALIACAO',
 ] as const;
 
+export class LookupComplaintMilitaryDto {
+  @Matches(/^\d{7}$/)
+  saram: string;
+}
+
+export class ParticipantIdentityDto {
+  @IsIn(['MILITAR', 'CIVIL'])
+  kind: 'MILITAR' | 'CIVIL';
+
+  @IsString()
+  @MaxLength(14)
+  identifier: string;
+
+  @IsString()
+  @MaxLength(250)
+  fullName: string;
+}
+
 export class ComplaintVictimDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ParticipantIdentityDto)
+  identity?: ParticipantIdentityDto;
+
   @IsOptional()
   @IsString()
   @MaxLength(120)
@@ -226,6 +252,12 @@ export class ComplaintVictimDto {
 }
 
 export class CreateCpcaCaseDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ParticipantIdentityDto)
+  accusedIdentity?: ParticipantIdentityDto;
+
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
@@ -371,10 +403,6 @@ export class CreateCpcaCaseDto {
   @IsString()
   @MaxLength(3000)
   evidenceSummary?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  evidenceSummaryPrivacyOverride?: boolean;
 
   @IsOptional()
   @IsBoolean()

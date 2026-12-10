@@ -77,6 +77,13 @@ export class FabLdapService {
     return this.searchByFilter(filter, normalizedEmail);
   }
 
+  async lookupBySaram(saram: string) {
+    if (!/^\d{7}$/.test(saram)) {
+      throwError('VALIDATION_ERROR', { reason: 'INVALID_SARAM' });
+    }
+    return this.searchByFilter(`(FABnrordem=${saram})`, saram, true);
+  }
+
   async lookupByCpf(cpf: string): Promise<FabLdapProfile | null> {
     const normalizedCpf = String(cpf ?? '').replace(/\D/g, '');
     if (!normalizedCpf) {
@@ -91,6 +98,7 @@ export class FabLdapService {
   private async searchByFilter(
     filter: string,
     fallbackUid: string,
+    preferFullName = false,
   ): Promise<FabLdapProfile | null> {
     const client = this.createClient();
 
@@ -113,7 +121,15 @@ export class FabLdapService {
         ],
       });
       if (!searchEntries.length) return null;
-      return this.mapEntry(searchEntries[0] as LdapEntry, fallbackUid);
+      if (preferFullName && searchEntries.length !== 1) return null;
+      const entry = searchEntries[0] as LdapEntry;
+      const profile = this.mapEntry(entry, fallbackUid);
+      if (preferFullName) {
+        const given = this.readAttribute(entry, 'givenName');
+        const surname = this.readAttribute(entry, 'sn');
+        if (given && surname) profile.name = `${given} ${surname}`;
+      }
+      return profile;
     } catch (error) {
       this.handleLdapError(error, { invalidCredentials: false });
     } finally {

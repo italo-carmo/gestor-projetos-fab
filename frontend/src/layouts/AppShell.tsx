@@ -272,6 +272,11 @@ const navSections: NavSection[] = [
         },
       },
       {
+        label: "Estatísticas de envolvidos",
+        to: "/complaint-participants",
+        icon: <BarChartRoundedIcon fontSize="small" />,
+      },
+      {
         label: "Comissão CPCA",
         to: "/cpca-commission",
         icon: <GroupsIcon fontSize="small" />,
@@ -490,7 +495,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (item.to === "/missions") {
       return can(me, "missions", "view");
     }
-    if (item.to === "/cpca-cases") {
+    if (item.to === "/cpca-cases" || item.to === "/complaint-participants") {
       return (
         canViewComplaintReports(me, "cpca_cases") ||
         canViewComplaintReports(me, "smif_complaints")

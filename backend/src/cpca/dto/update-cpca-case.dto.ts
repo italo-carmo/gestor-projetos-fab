@@ -10,12 +10,14 @@ import {
   IsString,
   MaxLength,
   Min,
+  IsObject,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
   ComplaintVictimDto,
+  ParticipantIdentityDto,
   CPCA_ADMIN_PROCEDURES,
   CPCA_AGE_RANGES,
   CPCA_CASE_STATUSES,
@@ -36,6 +38,17 @@ import {
 } from './create-cpca-case.dto';
 
 export class UpdateCpcaCaseDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ParticipantIdentityDto)
+  accusedIdentity?: ParticipantIdentityDto;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  participantVersion?: number;
+
   @IsOptional()
   @IsString()
   omId?: string;
@@ -188,10 +201,6 @@ export class UpdateCpcaCaseDto {
   @IsString()
   @MaxLength(3000)
   evidenceSummary?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  evidenceSummaryPrivacyOverride?: boolean;
 
   @IsOptional()
   @IsBoolean()

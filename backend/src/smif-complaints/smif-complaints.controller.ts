@@ -13,7 +13,10 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../common/current-user.decorator';
 import { AddCpcaCaseCommentDto } from '../cpca/dto/add-cpca-case-comment.dto';
 import { CreateCpcaCaseCipavdThreadDto } from '../cpca/dto/create-cpca-case-cipavd-thread.dto';
-import { CreateCpcaCaseDto } from '../cpca/dto/create-cpca-case.dto';
+import {
+  CreateCpcaCaseDto,
+  LookupComplaintMilitaryDto,
+} from '../cpca/dto/create-cpca-case.dto';
 import { FinalizeCpcaCaseCipavdThreadDto } from '../cpca/dto/finalize-cpca-case-cipavd-thread.dto';
 import { ReopenCpcaCaseCipavdThreadDto } from '../cpca/dto/reopen-cpca-case-cipavd-thread.dto';
 import { ResolveCpcaCaseCipavdThreadDto } from '../cpca/dto/resolve-cpca-case-cipavd-thread.dto';
@@ -129,6 +132,24 @@ export class SmifComplaintsController {
       },
       user,
     );
+  }
+
+  @Get('participant-stats')
+  @RequirePermission('smif_complaints', 'view')
+  participantStats(
+    @CurrentUser() user: RbacUser,
+    @Query('localityId') localityId?: string,
+  ) {
+    return this.smifComplaints.participantStats(user, localityId);
+  }
+
+  @Post('military-lookup')
+  @RequirePermission('smif_complaints', 'view')
+  lookupMilitary(
+    @Body() dto: LookupComplaintMilitaryDto,
+    @CurrentUser() user: RbacUser,
+  ) {
+    return this.smifComplaints.lookupMilitary(dto.saram, user);
   }
 
   @Get(':id')

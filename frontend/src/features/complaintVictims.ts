@@ -1,5 +1,8 @@
+import { emptyIdentity, type IdentityForm } from "./complaintIdentity";
+
 export type ComplaintVictimForm = {
   id: string;
+  identity: IdentityForm;
   victimRank: string;
   victimGender: string;
   victimAgeRange: string;
@@ -12,6 +15,7 @@ export type ComplaintVictimForm = {
 export function createComplaintVictim(isNotifier = false): ComplaintVictimForm {
   return {
     id: crypto.randomUUID(),
+    identity: emptyIdentity(),
     victimRank: "",
     victimGender: "NAO_INFORMADO",
     victimAgeRange: "",
@@ -35,6 +39,7 @@ export function readComplaintVictims(item: any): ComplaintVictimForm[] {
         ];
   return rows.map((row: any) => ({
     id: String(row.id ?? "").trim() || crypto.randomUUID(),
+    identity: row.identity ?? emptyIdentity(),
     victimRank: String(row.victimRank ?? ""),
     victimGender: String(row.victimGender ?? "NAO_INFORMADO"),
     victimAgeRange: String(row.victimAgeRange ?? ""),

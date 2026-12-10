@@ -246,8 +246,8 @@ const RESOURCE_META: Record<string, PermissionResourceMeta> = {
     description:
       "Abertura de casos, operação da comissão CPCA e fluxo de homologações.",
     route: "/cpca-cases",
-    routeAliases: ["/cpca-commission", "/cpca-president-approvals"],
-    sidebarItems: ["Reportes", "Comissão CPCA", "Homologações CPCA"],
+    routeAliases: ["/cpca-commission", "/cpca-president-approvals", "/complaint-participants"],
+    sidebarItems: ["Reportes", "Estatísticas de envolvidos", "Comissão CPCA", "Homologações CPCA"],
     expectedActions: CRUD_COMMENT,
   },
   cpca_checklist: {
@@ -307,8 +307,8 @@ const RESOURCE_META: Record<string, PermissionResourceMeta> = {
     title: "Reportes SMIF",
     description: "Gestao de reportes SMIF e seu fluxo de tratativa.",
     route: "/cpca-cases?scope=SMIF",
-    routeAliases: ["/smif-complaints"],
-    sidebarItems: ["Reportes"],
+    routeAliases: ["/smif-complaints", "/complaint-participants"],
+    sidebarItems: ["Reportes", "Estatísticas de envolvidos"],
     expectedActions: CRUD_COMMENT,
   },
   elos: {

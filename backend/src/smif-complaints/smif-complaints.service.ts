@@ -22,6 +22,14 @@ export class SmifComplaintsService {
     return this.cpca.list(filters, user, SMIF_WORKFLOW_CONTEXT);
   }
 
+  participantStats(user: RbacUser, localityId?: string) {
+    return this.cpca.participantStats(user, SMIF_WORKFLOW_CONTEXT, localityId);
+  }
+
+  lookupMilitary(saram: string, user: RbacUser) {
+    return this.cpca.lookupMilitary(saram, user, SMIF_WORKFLOW_CONTEXT);
+  }
+
   async localityOptions(user?: RbacUser) {
     return this.cpca.localityOptions(user, SMIF_WORKFLOW_CONTEXT);
   }

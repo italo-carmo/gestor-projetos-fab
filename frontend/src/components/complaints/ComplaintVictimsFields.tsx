@@ -20,8 +20,15 @@ import {
   type ComplaintVictimForm,
 } from "../../features/complaintVictims";
 
+import { ParticipantIdentityFields } from "./ParticipantIdentityFields";
+import { rankForIdentity } from "../../features/complaintIdentity";
+import type { ComplaintWorkflow } from "../../features/complaintsNavigation";
+
 type Option = { value: string; label: string };
 type Props = {
+  nominalAccess: boolean;
+  workflow: ComplaintWorkflow;
+  readOnly: boolean;
   victims: ComplaintVictimForm[];
   onChange: (victims: ComplaintVictimForm[]) => void;
   notifierIsVictim: boolean;
@@ -34,6 +41,9 @@ type Props = {
 };
 
 export function ComplaintVictimsFields({
+  nominalAccess,
+  workflow,
+  readOnly,
   victims,
   onChange,
   notifierIsVictim,
@@ -55,7 +65,7 @@ export function ComplaintVictimsFields({
     victim: ComplaintVictimForm,
     field: Exclude<
       keyof ComplaintVictimForm,
-      "id" | "isNotifier" | "occurrenceForms"
+      "id" | "isNotifier" | "occurrenceForms" | "identity"
     >,
     label: string,
     options: Option[],
@@ -80,7 +90,6 @@ export function ComplaintVictimsFields({
             ? "Informe o posto/graduação desta vítima."
             : undefined
         }
-        autoFocus={field === "victimRank" && victim.id === lastAddedId}
         onChange={(event) => change(victim.id, { [field]: event.target.value })}
         slotProps={{
           select: { MenuProps: { PaperProps: { sx: { maxHeight: 320 } } } },
@@ -143,7 +152,7 @@ export function ComplaintVictimsFields({
             <Typography variant="subtitle2" fontWeight={800}>
               Vítima {index + 1}
             </Typography>
-            {victims.length > 1 && (
+            {nominalAccess && !readOnly && victims.length > 1 && (
               <Button
                 size="small"
                 color="error"
@@ -158,9 +167,25 @@ export function ComplaintVictimsFields({
             )}
           </Stack>
           <Stack spacing={1.5} sx={{ p: { xs: 1.5, sm: 2 } }}>
-            <Typography variant="subtitle2" fontWeight={700}>
-              Dados da vítima
-            </Typography>
+            {nominalAccess && (
+              <ParticipantIdentityFields
+                autoFocus={victim.id === lastAddedId}
+                fieldId={`identity-${victim.id}`}
+                label={`Identificação da vítima ${index + 1}`}
+                workflow={workflow}
+                value={victim.identity}
+                readOnly={readOnly}
+                onChange={(identity) =>
+                  change(victim.id, {
+                    identity,
+                    victimRank: rankForIdentity(
+                      identity.kind,
+                      victim.victimRank,
+                    ),
+                  })
+                }
+              />
+            )}
             <Box
               sx={{
                 display: "grid",
@@ -168,13 +193,18 @@ export function ComplaintVictimsFields({
                 gap: 1.5,
               }}
             >
-              {select(
-                victim,
-                "victimRank",
-                "Posto/grad. vítima",
-                rankOptions,
-                true,
-              )}
+              {victim.identity.kind !== "CIVIL" &&
+                select(
+                  victim,
+                  "victimRank",
+                  "Posto/grad. vítima",
+                  rankOptions.filter(
+                    (rank) =>
+                      victim.identity.kind !== "MILITAR" ||
+                      rank.value !== "Civil",
+                  ),
+                  true,
+                )}
               {select(victim, "victimGender", "Sexo da vítima", genderOptions)}
               {select(
                 victim,
@@ -275,18 +305,20 @@ export function ComplaintVictimsFields({
           </Stack>
         </Box>
       ))}
-      <Button
-        variant="outlined"
-        startIcon={<AddRoundedIcon />}
-        sx={{ alignSelf: "flex-start" }}
-        onClick={() => {
-          const victim = createComplaintVictim();
-          setLastAddedId(victim.id);
-          onChange([...victims, victim]);
-        }}
-      >
-        Adicionar mais vítimas
-      </Button>
+      {nominalAccess && !readOnly && (
+        <Button
+          variant="outlined"
+          startIcon={<AddRoundedIcon />}
+          sx={{ alignSelf: "flex-start" }}
+          onClick={() => {
+            const victim = createComplaintVictim();
+            setLastAddedId(victim.id);
+            onChange([...victims, victim]);
+          }}
+        >
+          Adicionar mais vítimas
+        </Button>
+      )}
     </Stack>
   );
 }

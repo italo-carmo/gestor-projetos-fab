@@ -5,6 +5,30 @@ import {
   SMIF_WORKFLOW_CONTEXT,
 } from './cpca.service';
 
+const military = (identifier: string) => ({
+  kind: 'MILITAR' as const,
+  identifier,
+  fullName: `Militar de Teste ${identifier}`,
+});
+const directory = {
+  lookupBySaram: async (saram: string) => ({
+    numeroOrdem: saram,
+    name: military(saram).fullName,
+  }),
+};
+const reportedPeople = {
+  accusedIdentity: military('9900001'),
+  victims: [
+    {
+      id: 'victim-test',
+      identity: military('9900002'),
+      victimRank: '2S',
+      victimGender: 'FEMININO' as const,
+      isNotifier: true,
+      occurrenceForms: [],
+    },
+  ],
+};
 const complaintDates = {
   reportedAt: '2026-11-10',
   incidentDate: '2026-11-09',
@@ -255,7 +279,7 @@ describe('CpcaService case mutations', () => {
     async (context) => {
       const prisma = createPrismaMock();
       const audit = createAuditMock();
-      const service = new CpcaService(prisma, audit as any);
+      const service = new CpcaService(prisma, audit as any, directory as any);
       jest.spyOn(service as any, 'requireUserId').mockReturnValue('user-1');
       jest
         .spyOn(service as any, 'assertCaseAccess')
@@ -290,7 +314,12 @@ describe('CpcaService case mutations', () => {
       );
       const result = await service.update(
         'case-1',
-        { victims } as any,
+        {
+          victims: victims.map((v, i) => ({
+            ...v,
+            identity: military(String(9900002 + i)),
+          })),
+        } as any,
         makeUser() as any,
         context,
       );
@@ -341,7 +370,11 @@ describe('CpcaService case mutations', () => {
     '$workflowScope: exige início do procedimento na criação quando o processo está aberto',
     async (context) => {
       const prisma = createPrismaMock();
-      const service = new CpcaService(prisma, createAuditMock() as any);
+      const service = new CpcaService(
+        prisma,
+        createAuditMock() as any,
+        directory as any,
+      );
       jest.spyOn(service as any, 'requireUserId').mockReturnValue('user-1');
       jest
         .spyOn(service as any, 'getScopeConstraints')
@@ -361,6 +394,7 @@ describe('CpcaService case mutations', () => {
       );
       const payload = {
         ...complaintDates,
+        ...reportedPeople,
         complaintType: 'MORAL',
         aggressorRank: '1S',
         aggressorGender: 'MASCULINO',
@@ -412,7 +446,14 @@ describe('CpcaService case mutations', () => {
         },
       ];
       const created = await service.create(
-        { ...payload, victims, procedureStartDate: '2026-11-10' } as any,
+        {
+          ...payload,
+          victims: victims.map((v, i) => ({
+            ...v,
+            identity: military(String(9900002 + i)),
+          })),
+          procedureStartDate: '2026-11-10',
+        } as any,
         makeUser() as any,
         context,
       );
@@ -434,7 +475,11 @@ describe('CpcaService case mutations', () => {
     '$workflowScope: mantém a data existente e rejeita remoção ou edição de processo aberto sem início',
     async (context) => {
       const prisma = createPrismaMock();
-      const service = new CpcaService(prisma, createAuditMock() as any);
+      const service = new CpcaService(
+        prisma,
+        createAuditMock() as any,
+        directory as any,
+      );
       jest.spyOn(service as any, 'requireUserId').mockReturnValue('user-1');
       jest
         .spyOn(service as any, 'assertCaseAccess')
@@ -478,7 +523,7 @@ describe('CpcaService case mutations', () => {
   it('cria denúncia CPCA com defaults, vínculo em OM e histórico inicial', async () => {
     const prisma = createPrismaMock();
     const audit = createAuditMock();
-    const service = new CpcaService(prisma, audit as any);
+    const service = new CpcaService(prisma, audit as any, directory as any);
 
     prisma.om.findUnique.mockResolvedValue({
       id: 'om-1',
@@ -505,13 +550,19 @@ describe('CpcaService case mutations', () => {
     const result = await service.create(
       {
         ...complaintDates,
+        ...reportedPeople,
         complaintType: 'MORAL',
         aggressorRank: '1S',
         aggressorGender: 'MASCULINO',
         victimRank: '2S',
         victimGender: 'FEMININO',
-        occurrenceForms: [' APP ', 'EMAIL', 'APP '],
-        evidenceSummary: 'Fato objetivo sem identificação nominal.',
+        victims: [
+          {
+            ...reportedPeople.victims[0],
+            occurrenceForms: [' APP ', 'EMAIL', 'APP '],
+          },
+        ],
+        evidenceSummary: 'O capitão Silva recebeu o relato de Maria Teste.',
       } as any,
       makeUser() as any,
     );
@@ -524,6 +575,9 @@ describe('CpcaService case mutations', () => {
     expect(createCall.data.procedureType).toBe('NOT_DEFINED');
     expect(createCall.data.occurrenceForm).toBe('APP');
     expect(createCall.data.occurrenceForms).toEqual(['APP', 'EMAIL']);
+    expect(createCall.data.evidenceSummary).toBe(
+      'O capitão Silva recebeu o relato de Maria Teste.',
+    );
     expect(createCall.data.victimIsNotifier).toBe(true);
     expect(createCall.data.notifierRank).toBe('2S');
     expect(createCall.data.victimInformedOfOutcome).toBe(false);
@@ -554,7 +608,7 @@ describe('CpcaService case mutations', () => {
   it('cria denúncia SMIF com notificador distinto da vítima', async () => {
     const prisma = createPrismaMock();
     const audit = createAuditMock();
-    const service = new CpcaService(prisma, audit as any);
+    const service = new CpcaService(prisma, audit as any, directory as any);
 
     prisma.om.findUnique.mockResolvedValue({
       id: 'om-1',
@@ -584,6 +638,7 @@ describe('CpcaService case mutations', () => {
     const result = await service.create(
       {
         ...complaintDates,
+        ...reportedPeople,
         complaintType: 'SEXUAL',
         aggressorRank: '1S',
         aggressorGender: 'MASCULINO',
@@ -594,7 +649,9 @@ describe('CpcaService case mutations', () => {
         notifierGender: 'MASCULINO',
         notifierAgeRange: '31_35',
         confidentialityTermSigned: true,
-        occurrenceForm: ' email ',
+        victims: [
+          { ...reportedPeople.victims[0], occurrenceForms: [' email '] },
+        ],
       } as any,
       makeUser() as any,
       SMIF_WORKFLOW_CONTEXT,
@@ -630,7 +687,7 @@ describe('CpcaService case mutations', () => {
     async ({ context, status }) => {
       const prisma = createPrismaMock();
       const audit = createAuditMock();
-      const service = new CpcaService(prisma, audit as any);
+      const service = new CpcaService(prisma, audit as any, directory as any);
 
       prisma.om.findUnique.mockResolvedValue({
         id: 'om-1',
@@ -652,6 +709,7 @@ describe('CpcaService case mutations', () => {
         service.create(
           {
             ...complaintDates,
+            ...reportedPeople,
             complaintType: 'MORAL',
             aggressorRank: '1S',
             aggressorGender: 'MASCULINO',
@@ -699,7 +757,11 @@ describe('CpcaService case mutations', () => {
     'aceita o primeiro salvamento CPCA como concluído após validar $reason',
     async ({ closure, incomplete, reason }) => {
       const prisma = createPrismaMock();
-      const service = new CpcaService(prisma, createAuditMock() as any);
+      const service = new CpcaService(
+        prisma,
+        createAuditMock() as any,
+        directory as any,
+      );
       prisma.om.findUnique.mockResolvedValue({ id: 'om-1', code: 'BACG' });
       prisma.cpcComplaintCase.create.mockImplementation(async ({ data }: any) =>
         makePersistedComplaintFromCreate(data),
@@ -709,6 +771,7 @@ describe('CpcaService case mutations', () => {
         .mockResolvedValue('CPCA-2026-BACG-00001');
       const payload = {
         ...complaintDates,
+        ...reportedPeople,
         omId: 'om-1',
         complaintType: 'MORAL',
         aggressorRank: '1S',
@@ -748,7 +811,7 @@ describe('CpcaService case mutations', () => {
   it('refaz a geração do número do caso quando ocorre conflito de caseNumber', async () => {
     const prisma = createPrismaMock();
     const audit = createAuditMock();
-    const service = new CpcaService(prisma, audit as any);
+    const service = new CpcaService(prisma, audit as any, directory as any);
 
     prisma.om.findUnique.mockResolvedValue({
       id: 'om-1',
@@ -781,6 +844,7 @@ describe('CpcaService case mutations', () => {
     const result = await service.create(
       {
         ...complaintDates,
+        ...reportedPeople,
         complaintType: 'MORAL',
         aggressorRank: '1S',
         aggressorGender: 'MASCULINO',
@@ -820,6 +884,7 @@ describe('CpcaService case mutations', () => {
       service.create(
         {
           ...complaintDates,
+          ...reportedPeople,
           complaintType: 'MORAL',
           aggressorRank: '1S',
           aggressorGender: 'MASCULINO',
@@ -857,6 +922,7 @@ describe('CpcaService case mutations', () => {
       service.create(
         {
           ...complaintDates,
+          ...reportedPeople,
           complaintType: 'MORAL',
           aggressorRank: '1S',
           aggressorGender: 'MASCULINO',
@@ -895,6 +961,7 @@ describe('CpcaService case mutations', () => {
         service.create(
           {
             ...complaintDates,
+            ...reportedPeople,
             complaintType: 'MORAL',
             aggressorRank: '1S',
             aggressorGender: 'MASCULINO',
@@ -921,6 +988,7 @@ describe('CpcaService case mutations', () => {
       service.create(
         {
           ...complaintDates,
+          ...reportedPeople,
           complaintType: 'MORAL',
           aggressorRank: '1S',
           aggressorGender: 'MASCULINO',

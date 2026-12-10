@@ -113,12 +113,12 @@ import {
   normalizeComplaintCipavdSummary,
   sortComplaintPendingItems,
 } from "../features/cpcaCipavdThreads";
+import { ParticipantIdentityFields } from "../components/complaints/ParticipantIdentityFields";
 import {
-  buildComplaintSummaryHighlightSegments,
-  extractComplaintSummaryPrivacyReview,
-  hasComplaintSummaryChanged,
-  type ComplaintSummaryPrivacyReview,
-} from "../features/complaintSummaryPrivacy";
+  emptyIdentity,
+  identityError,
+  rankForIdentity,
+} from "../features/complaintIdentity";
 import {
   getComplaintArchiveReasonMeta,
   isComplaintArchiveReasonRequired,
@@ -541,7 +541,7 @@ const STEP_DEFS = [
   {
     title: "1) Notificação e fato",
     subtitle:
-      "ICA Art. 47: registro inicial, dados genéricos e resumo do fato.",
+      "ICA Art. 47: registro inicial, identificação dos envolvidos e resumo do fato.",
   },
   {
     title: "2) Acolhimento e proteção",
@@ -625,6 +625,7 @@ function createDefaultForm() {
     procedureType: "NOT_DEFINED",
     reportedAt: formatDateInputValue(new Date()),
     incidentDate: "",
+    accusedIdentity: emptyIdentity(),
     aggressorRank: "",
     aggressorGender: "NAO_INFORMADO",
     aggressorAgeRange: "",
@@ -1076,9 +1077,11 @@ export function CpcaCasesPage() {
   const isSmifWorkflow = drawerWorkflow === "SMIF";
   const resourceKey = isSmifWorkflow ? "smif_complaints" : "cpca_cases";
   const canAccessByRole = canViewCpca || canViewSmif;
-  const canCreateCpca = listIncludesCpca && can(me, "cpca_cases", "create");
+  const nominalAccess = !me?.executive_hide_pii;
+  const canCreateCpca =
+    nominalAccess && listIncludesCpca && can(me, "cpca_cases", "create");
   const canCreateSmif =
-    listIncludesSmif && can(me, "smif_complaints", "create");
+    nominalAccess && listIncludesSmif && can(me, "smif_complaints", "create");
   const canCreateCase = can(me, resourceKey, "create");
   const canUpdateCase = can(me, resourceKey, "update");
   const canDeleteCase = can(me, resourceKey, "delete");
@@ -1247,11 +1250,6 @@ export function CpcaCasesPage() {
     anchorEl: null,
     inconsistency: null,
   });
-  const [summarySaveState, setSummarySaveState] = useState<
-    "idle" | "analyzing" | "saving"
-  >("idle");
-  const [summaryPrivacyReview, setSummaryPrivacyReview] =
-    useState<ComplaintSummaryPrivacyReview | null>(null);
   const [archiveReasonDialog, setArchiveReasonDialog] = useState<{
     caseNumber?: string | null;
     archiveReason?: string | null;
@@ -1270,15 +1268,6 @@ export function CpcaCasesPage() {
   const selectedCaseQuery = isSmifWorkflow
     ? selectedSmifCaseQuery
     : selectedCpcaCaseQuery;
-  const initialEvidenceSummary = isCreateMode
-    ? ""
-    : String(selectedCaseQuery.data?.evidenceSummary ?? "");
-  const evidenceSummaryChanged = hasComplaintSummaryChanged(
-    initialEvidenceSummary,
-    form.evidenceSummary,
-  );
-  const shouldRunSummaryPrivacyReview =
-    evidenceSummaryChanged && Boolean(form.evidenceSummary.trim());
   const createCpcaCase = useCreateCpcaCase();
   const updateCpcaCase = useUpdateCpcaCase();
   const deleteCpcaCase = useDeleteCpcaCase();
@@ -1468,31 +1457,11 @@ export function CpcaCasesPage() {
   );
   const selectedValidation = ((selectedCaseQuery.data as any)?.validation ??
     null) as any;
-  const summaryPrivacyHighlightSegments = useMemo(
-    () =>
-      summaryPrivacyReview
-        ? buildComplaintSummaryHighlightSegments(
-            summaryPrivacyReview.checkedText,
-            summaryPrivacyReview.findings,
-          )
-        : [],
-    [summaryPrivacyReview],
-  );
   const isSavingCase =
-    createCase.isPending ||
-    updateCase.isPending ||
-    deleteCase.isPending ||
-    summarySaveState !== "idle";
-  const saveCaseLabel =
-    summarySaveState === "analyzing"
-      ? "Analisando resumo com IA..."
-      : summarySaveState === "saving"
-        ? isCreateMode
-          ? "Criando notificação..."
-          : "Salvando alterações..."
-        : isCreateMode
-          ? "Criar notificação"
-          : "Salvar alterações";
+    createCase.isPending || updateCase.isPending || deleteCase.isPending;
+  const saveCaseLabel = isCreateMode
+    ? "Criar notificação"
+    : "Salvar alterações";
 
   const handlePageChange = (_event: unknown, nextPage: number) => {
     updateParam("page", String(nextPage + 1));
@@ -1719,6 +1688,7 @@ export function CpcaCasesPage() {
         procedureType: item.procedureType,
       }),
       incidentDate: toDateInputValue(item.incidentDate),
+      accusedIdentity: item.accusedIdentity ?? emptyIdentity(),
       aggressorRank: item.aggressorRank ?? "",
       aggressorGender: item.aggressorGender ?? "NAO_INFORMADO",
       aggressorAgeRange: item.aggressorAgeRange ?? "",
@@ -1837,6 +1807,18 @@ export function CpcaCasesPage() {
     });
   }, [dataUnlockedStep, drawerOpen, isCreateMode, maxUnlockedStep]);
 
+  const linkedCaseId = params.get("caseId");
+  const linkedScope = params.get("scope") === "SMIF" ? "SMIF" : "CPCA";
+  useEffect(() => {
+    if (!linkedCaseId || !(linkedScope === "SMIF" ? canViewSmif : canViewCpca))
+      return;
+    setDrawerWorkflow(linkedScope);
+    setSelectedId(linkedCaseId);
+    setIsCreateMode(false);
+    setActiveStep(0);
+    setDrawerOpen(true);
+  }, [linkedCaseId, linkedScope, canViewCpca, canViewSmif]);
+
   if (meLoading) return <SkeletonState />;
   if (!canAccessByRole) {
     return <ErrorState error={{ message: "Acesso negado aos reportes." }} />;
@@ -1849,8 +1831,7 @@ export function CpcaCasesPage() {
     setSelectedId("");
     setConfirmDeleteOpen(false);
     setConfirmValidationOpen(false);
-    setSummarySaveState("idle");
-    setSummaryPrivacyReview(null);
+
     setForm({
       ...createDefaultForm(),
       localityId: isNationalScope
@@ -1882,8 +1863,7 @@ export function CpcaCasesPage() {
     setIsCreateMode(false);
     setSelectedId(normalizedId);
     setConfirmDeleteOpen(false);
-    setSummarySaveState("idle");
-    setSummaryPrivacyReview(null);
+
     setCipavdDraft("");
     setCipavdDraftIsPending(true);
     setThreadDrafts({});
@@ -1895,13 +1875,17 @@ export function CpcaCasesPage() {
   };
 
   const closeDrawer = () => {
+    if (linkedCaseId) {
+      const next = new URLSearchParams(params);
+      next.delete("caseId");
+      setParams(next, { replace: true });
+    }
     setDrawerOpen(false);
     setDrawerWorkflow(null);
     setSelectedId("");
     setIsCreateMode(false);
     setConfirmDeleteOpen(false);
-    setSummarySaveState("idle");
-    setSummaryPrivacyReview(null);
+
     setConfirmThreadDeleteTarget(null);
     setConsistencyPopover({ anchorEl: null, inconsistency: null });
     setForm(createDefaultForm());
@@ -1972,12 +1956,18 @@ export function CpcaCasesPage() {
     setEditingThreadId((current) => (current === threadId ? "" : current));
   };
 
-  const saveCase = async (options?: {
-    allowSummaryPrivacyOverride?: boolean;
-  }) => {
-    const allowSummaryPrivacyOverride = Boolean(
-      options?.allowSummaryPrivacyOverride,
-    );
+  const storedVictims =
+    !isCreateMode && selectedCaseQuery.data
+      ? readComplaintVictims(selectedCaseQuery.data)
+      : [];
+  const pendingLabels: string[] = selectedCaseQuery.data?.missingIdentities ?? [
+    ...(!selectedCaseQuery.data?.accusedIdentity ? ["acusado"] : []),
+    ...storedVictims.flatMap((v, index) =>
+      v.identity.kind ? [] : [`vítima ${index + 1}`],
+    ),
+  ];
+
+  const saveCase = async () => {
     if (isCreateMode && !canCreateCase) {
       toast.push({
         message: "Seu perfil nao possui permissao para criar notificações.",
@@ -2008,6 +1998,50 @@ export function CpcaCasesPage() {
         message: !form.reportedAt
           ? "Informe a data da notificação."
           : "Informe a data do fato.",
+        severity: "warning",
+      });
+      return;
+    }
+    const identities = [
+      {
+        fieldId: "identity-accused",
+        label: "Acusado",
+        value: form.accusedIdentity,
+        required:
+          isCreateMode || Boolean(selectedCaseQuery.data?.accusedIdentity),
+      },
+      ...form.victims.map((v, index) => {
+        const saved = storedVictims.find((row) => row.id === v.id);
+        return {
+          fieldId: `identity-${v.id}`,
+          label: `Vítima ${index + 1}`,
+          value: v.identity,
+          required: isCreateMode || !saved || Boolean(saved.identity.kind),
+        };
+      }),
+    ];
+    for (const { fieldId, label, value, required } of identities) {
+      const message = (required || value.kind) && identityError(value);
+      if (message) {
+        setActiveStep(0);
+        requestAnimationFrame(() => {
+          const group = document.getElementById(fieldId);
+          group?.scrollIntoView({ block: "center" });
+          group
+            ?.querySelector<HTMLElement>("input")
+            ?.focus({ preventScroll: true });
+        });
+        toast.push({ message: `${label} — ${message}`, severity: "warning" });
+        return;
+      }
+    }
+    const victimKeys = form.victims
+      .filter((v) => v.identity.kind)
+      .map((v) => v.identity.kind + v.identity.identifier);
+    if (new Set(victimKeys).size !== victimKeys.length) {
+      setActiveStep(0);
+      toast.push({
+        message: "A mesma vítima foi informada mais de uma vez.",
         severity: "warning",
       });
       return;
@@ -2191,6 +2225,9 @@ export function CpcaCasesPage() {
         form.processOpened === "NAO" ? "NOT_DEFINED" : form.procedureType,
       reportedAt: form.reportedAt,
       incidentDate: form.incidentDate,
+      accusedIdentity: form.accusedIdentity.kind
+        ? form.accusedIdentity
+        : undefined,
       aggressorRank: form.aggressorRank,
       aggressorGender: form.aggressorGender,
       aggressorAgeRange: toNullable(form.aggressorAgeRange),
@@ -2199,6 +2236,7 @@ export function CpcaCasesPage() {
       victimAgeRange: toNullable(primaryVictim.victimAgeRange),
       victims: form.victims.map((victim) => ({
         ...victim,
+        identity: victim.identity.kind ? victim.identity : undefined,
         victimAgeRange: toNullable(victim.victimAgeRange),
         incidentFrequency: toNullable(victim.incidentFrequency),
         hierarchicalFunctionalRelation: toNullable(
@@ -2228,7 +2266,9 @@ export function CpcaCasesPage() {
         form.processOpened === "NAO"
           ? null
           : toNullable(form.procedureCurrentSituation),
-      evidenceSummary: toNullable(form.evidenceSummary),
+      evidenceSummary: nominalAccess
+        ? toNullable(form.evidenceSummary)
+        : undefined,
       confidentialityTermSigned: Boolean(form.confidentialityTermSigned),
       confidentialityHandlingNotes: toNullable(
         form.confidentialityHandlingNotes,
@@ -2313,21 +2353,12 @@ export function CpcaCasesPage() {
       contractorFollowUpNotes: toNullable(form.contractorFollowUpNotes),
     };
 
-    if (allowSummaryPrivacyOverride) {
-      payload.evidenceSummaryPrivacyOverride = true;
-    }
-
     if (!isCreateMode) {
       payload.statusChangeNote = toNullable(form.statusChangeNote);
+      payload.participantVersion = selectedCaseQuery.data?.participantVersion;
     }
 
-    const nextSummarySaveState =
-      shouldRunSummaryPrivacyReview && !allowSummaryPrivacyOverride
-        ? "analyzing"
-        : "saving";
-
     try {
-      setSummarySaveState(nextSummarySaveState);
       if (isCreateMode) {
         const created = await createCase.mutateAsync(payload);
         toast.push({
@@ -2336,14 +2367,12 @@ export function CpcaCasesPage() {
         });
         setIsCreateMode(false);
         setSelectedId(created.id);
-        setSummaryPrivacyReview(null);
       } else if (selectedId) {
         await updateCase.mutateAsync({ id: selectedId, payload });
         toast.push({
           message: "Caso atualizado com sucesso.",
           severity: "success",
         });
-        setSummaryPrivacyReview(null);
       }
     } catch (error) {
       const parsedError = parseApiError(error);
@@ -2357,13 +2386,8 @@ export function CpcaCasesPage() {
       if (field === "outcomeSummary" || field === "accusedDefenseEnsured") {
         setActiveStep(3);
       }
-      const review = allowSummaryPrivacyOverride
-        ? null
-        : extractComplaintSummaryPrivacyReview(error);
-      if (review?.status === "flagged" && review.findings.length > 0) {
-        setSummaryPrivacyReview(review);
-        return;
-      }
+      if (field === "accusedIdentity" || String(field).startsWith("victims."))
+        setActiveStep(0);
       let message =
         parsedError.message ?? `Erro ao salvar caso ${workflowLabel}.`;
       if (reason === "INVALID_STATUS_TRANSITION") {
@@ -2378,8 +2402,6 @@ export function CpcaCasesPage() {
         }
       }
       toast.push({ message, severity: "error" });
-    } finally {
-      setSummarySaveState("idle");
     }
   };
 
@@ -2727,22 +2749,51 @@ export function CpcaCasesPage() {
             <Divider />
           </Box>
 
-          <TextField
-            select
-            size="small"
-            label="Posto/grad. acusado"
-            value={form.aggressorRank}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, aggressorRank: e.target.value }))
-            }
-            SelectProps={{ MenuProps: RANK_SELECT_MENU_PROPS }}
-          >
-            {rankOptionsWithUnknown.map((rank: string) => (
-              <MenuItem key={rank} value={rank}>
-                {getRankOptionLabel(rank)}
-              </MenuItem>
-            ))}
-          </TextField>
+          {nominalAccess && (
+            <Box sx={{ gridColumn: "1 / -1" }}>
+              <ParticipantIdentityFields
+                key={selectedId || "new"}
+                fieldId="identity-accused"
+                label="Identificação do acusado"
+                value={form.accusedIdentity}
+                workflow={isSmifWorkflow ? "SMIF" : "CPCA"}
+                readOnly={!(isCreateMode ? canCreateCase : canUpdateCase)}
+                onChange={(identity) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    accusedIdentity: identity,
+                    aggressorRank: rankForIdentity(
+                      identity.kind,
+                      prev.aggressorRank,
+                    ),
+                  }))
+                }
+              />
+            </Box>
+          )}
+          {form.accusedIdentity.kind !== "CIVIL" && (
+            <TextField
+              select
+              size="small"
+              label="Posto/grad. acusado"
+              value={form.aggressorRank}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, aggressorRank: e.target.value }))
+              }
+              SelectProps={{ MenuProps: RANK_SELECT_MENU_PROPS }}
+            >
+              {rankOptionsWithUnknown
+                .filter(
+                  (rank) =>
+                    form.accusedIdentity.kind !== "MILITAR" || rank !== "Civil",
+                )
+                .map((rank: string) => (
+                  <MenuItem key={rank} value={rank}>
+                    {getRankOptionLabel(rank)}
+                  </MenuItem>
+                ))}
+            </TextField>
+          )}
 
           <TextField
             select
@@ -2781,6 +2832,9 @@ export function CpcaCasesPage() {
           </TextField>
 
           <ComplaintVictimsFields
+            nominalAccess={nominalAccess}
+            workflow={isSmifWorkflow ? "SMIF" : "CPCA"}
+            readOnly={!(isCreateMode ? canCreateCase : canUpdateCase)}
             victims={form.victims}
             onChange={(victims) => setForm((prev) => ({ ...prev, victims }))}
             notifierIsVictim={notifierIsVictim}
@@ -2866,27 +2920,31 @@ export function CpcaCasesPage() {
             </TextField>
           )}
 
-          <Box sx={FORM_SECTION_HEADER_WITH_SPACING_SX}>
-            <Typography variant="subtitle2" fontWeight={700}>
-              Fato
-            </Typography>
-            <Divider />
-          </Box>
+          {nominalAccess && (
+            <Box sx={FORM_SECTION_HEADER_WITH_SPACING_SX}>
+              <Typography variant="subtitle2" fontWeight={700}>
+                Fato
+              </Typography>
+              <Divider />
+            </Box>
+          )}
 
-          <TextField
-            size="small"
-            label="Resumo do Fato"
-            value={form.evidenceSummary}
-            onChange={(e) => {
-              const nextValue = e.target.value;
-              setSummaryPrivacyReview(null);
-              setForm((prev) => ({ ...prev, evidenceSummary: nextValue }));
-            }}
-            multiline
-            minRows={6}
-            sx={{ gridColumn: { xs: "1 / -1", md: "1 / -1" } }}
-            helperText="Descreva o contexto, o canal, as datas e o fato relatado (sem nomes)."
-          />
+          {nominalAccess && (
+            <TextField
+              size="small"
+              label="Resumo do Fato"
+              value={form.evidenceSummary}
+              onChange={(e) => {
+                const nextValue = e.target.value;
+
+                setForm((prev) => ({ ...prev, evidenceSummary: nextValue }));
+              }}
+              multiline
+              minRows={6}
+              sx={{ gridColumn: { xs: "1 / -1", md: "1 / -1" } }}
+              helperText="Descreva o contexto, o canal, as datas e o fato relatado."
+            />
+          )}
         </Box>
       );
     }
@@ -4753,12 +4811,13 @@ export function CpcaCasesPage() {
             </Stack>
           </Stack>
 
-          <Alert severity="warning" sx={{ mb: 2.5 }}>
-            Registrar apenas dados genéricos (sem nomes). Acesso restrito a
-            {isSmifWorkflow
-              ? " perfis CPCA autorizados e à gestão nacional."
-              : " CPCA e gestão nacional."}
-          </Alert>
+          {!isCreateMode &&
+            selectedCaseQuery.data &&
+            pendingLabels.length > 0 && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                Identificação pendente no reporte · {pendingLabels.join(", ")}.
+              </Alert>
+            )}
 
           {!isCreateMode &&
             selectedArchiveReasonMeta.isArchived &&
@@ -5003,13 +5062,6 @@ export function CpcaCasesPage() {
                   </Box>
 
                   {renderStepContent()}
-
-                  {summarySaveState === "analyzing" && (
-                    <Alert severity="info" sx={{ mt: 2 }}>
-                      A IA está analisando o Resumo do Fato para verificar
-                      possíveis nomes de militares antes do salvamento.
-                    </Alert>
-                  )}
 
                   <Divider sx={{ my: 2 }} />
 
@@ -5710,169 +5762,6 @@ export function CpcaCasesPage() {
           )}
         </Box>
       </Drawer>
-
-      <Dialog
-        open={Boolean(summaryPrivacyReview)}
-        onClose={() => {
-          if (summarySaveState !== "idle") return;
-          setSummaryPrivacyReview(null);
-        }}
-        fullWidth
-        maxWidth="md"
-      >
-        <DialogTitle>
-          Possíveis nomes identificados no Resumo do Fato
-        </DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2}>
-            <Alert severity="warning">
-              {summaryPrivacyReview?.userMessage ??
-                "A Inteligência Artificial identificou a presença de possíveis nomes no texto."}{" "}
-              Revise o texto abaixo. Se entender que a sinalização não procede,
-              ainda é possível prosseguir com o salvamento.
-            </Alert>
-
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Chip
-                size="small"
-                label={`${summaryPrivacyReview?.findings.length ?? 0} trecho${
-                  (summaryPrivacyReview?.findings.length ?? 0) === 1 ? "" : "s"
-                } sinalizado${(summaryPrivacyReview?.findings.length ?? 0) === 1 ? "" : "s"}`}
-              />
-              <Chip
-                size="small"
-                variant="outlined"
-                label={
-                  summaryPrivacyReview?.engine === "hybrid"
-                    ? "Heurística + IA"
-                    : summaryPrivacyReview?.engine === "llm"
-                      ? "IA"
-                      : "Heurística"
-                }
-              />
-              {summaryPrivacyReview?.model && (
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={summaryPrivacyReview.model}
-                />
-              )}
-            </Stack>
-
-            <Box>
-              <Typography variant="subtitle2" fontWeight={700} gutterBottom>
-                Trechos sinalizados no texto
-              </Typography>
-              <Box
-                sx={{
-                  border: "1px solid",
-                  borderColor: "divider",
-                  borderRadius: 2,
-                  bgcolor: "background.default",
-                  p: 2,
-                  whiteSpace: "pre-wrap",
-                  lineHeight: 1.7,
-                }}
-              >
-                {summaryPrivacyHighlightSegments.map((segment) => (
-                  <Box
-                    key={segment.key}
-                    component="span"
-                    sx={
-                      segment.highlighted
-                        ? {
-                            backgroundColor: "rgba(245, 158, 11, 0.32)",
-                            borderRadius: 0.75,
-                            px: 0.25,
-                            boxDecorationBreak: "clone",
-                          }
-                        : undefined
-                    }
-                  >
-                    {segment.text}
-                  </Box>
-                ))}
-              </Box>
-            </Box>
-
-            <Box>
-              <Typography variant="subtitle2" fontWeight={700} gutterBottom>
-                O que revisar
-              </Typography>
-              <Stack spacing={1}>
-                {(summaryPrivacyReview?.findings ?? []).map(
-                  (finding, index) => (
-                    <Box
-                      key={`${finding.start}-${finding.end}-${index}`}
-                      sx={{
-                        border: "1px solid",
-                        borderColor: "divider",
-                        borderRadius: 2,
-                        p: 1.5,
-                      }}
-                    >
-                      <Stack
-                        direction={{ xs: "column", sm: "row" }}
-                        spacing={1}
-                        alignItems={{ xs: "flex-start", sm: "center" }}
-                        justifyContent="space-between"
-                      >
-                        <Typography fontWeight={700}>
-                          {finding.excerpt}
-                        </Typography>
-                        <Chip
-                          size="small"
-                          color={
-                            finding.confidence === "HIGH"
-                              ? "warning"
-                              : "default"
-                          }
-                          label={
-                            finding.confidence === "HIGH"
-                              ? "Alta confiança"
-                              : "Média confiança"
-                          }
-                        />
-                      </Stack>
-                      <Typography
-                        variant="body2"
-                        color="text.secondary"
-                        sx={{ mt: 0.75 }}
-                      >
-                        {finding.explanation ||
-                          "Possível nome próprio associado ao relato."}
-                      </Typography>
-                    </Box>
-                  ),
-                )}
-              </Stack>
-            </Box>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button
-            onClick={() => setSummaryPrivacyReview(null)}
-            disabled={summarySaveState !== "idle"}
-          >
-            Voltar e revisar
-          </Button>
-          <Button
-            variant="contained"
-            color="warning"
-            onClick={() => {
-              void saveCase({ allowSummaryPrivacyOverride: true });
-            }}
-            disabled={summarySaveState !== "idle"}
-            startIcon={
-              summarySaveState === "saving" ? (
-                <CircularProgress size={16} color="inherit" />
-              ) : undefined
-            }
-          >
-            Prosseguir mesmo assim
-          </Button>
-        </DialogActions>
-      </Dialog>
 
       <Dialog
         open={Boolean(archiveReasonDialog)}

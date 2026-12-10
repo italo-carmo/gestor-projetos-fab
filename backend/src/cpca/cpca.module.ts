@@ -9,7 +9,6 @@ import { CpcaCommissionService } from './cpca-commission.service';
 import { CpcaEmailController } from './cpca-email.controller';
 import { CpcaEmailService } from './cpca-email.service';
 import { CpcaController } from './cpca.controller';
-import { ComplaintSummaryPrivacyService } from './complaint-summary-privacy.service';
 import { CpcaService } from './cpca.service';
 
 @Module({
@@ -25,14 +24,12 @@ import { CpcaService } from './cpca.service';
     CpcaCommissionService,
     CpcaChecklistService,
     CpcaEmailService,
-    ComplaintSummaryPrivacyService,
   ],
   exports: [
     CpcaService,
     CpcaCommissionService,
     CpcaChecklistService,
     CpcaEmailService,
-    ComplaintSummaryPrivacyService,
   ],
 })
 export class CpcaModule {}
