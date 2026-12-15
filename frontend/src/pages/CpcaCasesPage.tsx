@@ -117,7 +117,8 @@ import { ParticipantIdentityFields } from "../components/complaints/ParticipantI
 import {
   emptyIdentity,
   identityError,
-  rankForIdentity,
+  identityAfterRankChange,
+  identityKindForRank,
 } from "../features/complaintIdentity";
 import {
   getComplaintArchiveReasonMeta,
@@ -2002,11 +2003,31 @@ export function CpcaCasesPage() {
       });
       return;
     }
+    if (!form.aggressorRank.trim()) {
+      setActiveStep(0);
+      toast.push({
+        message: "Informe o posto/graduação do acusado.",
+        severity: "warning",
+      });
+      return;
+    }
+    const incompleteVictim = form.victims.findIndex(
+      (victim) => !victim.victimRank.trim(),
+    );
+    if (incompleteVictim >= 0) {
+      setActiveStep(0);
+      toast.push({
+        message: `Informe o posto/graduação da vítima ${incompleteVictim + 1}.`,
+        severity: "warning",
+      });
+      return;
+    }
     const identities = [
       {
         fieldId: "identity-accused",
         label: "Acusado",
         value: form.accusedIdentity,
+        rank: form.aggressorRank,
         required:
           isCreateMode || Boolean(selectedCaseQuery.data?.accusedIdentity),
       },
@@ -2016,12 +2037,18 @@ export function CpcaCasesPage() {
           fieldId: `identity-${v.id}`,
           label: `Vítima ${index + 1}`,
           value: v.identity,
+          rank: v.victimRank,
           required: isCreateMode || !saved || Boolean(saved.identity.kind),
         };
       }),
     ];
-    for (const { fieldId, label, value, required } of identities) {
-      const message = (required || value.kind) && identityError(value);
+    for (const { fieldId, label, value, rank, required } of identities) {
+      const message =
+        (required || value.kind) &&
+        identityError({
+          ...value,
+          kind: value.kind || identityKindForRank(rank),
+        });
       if (message) {
         setActiveStep(0);
         requestAnimationFrame(() => {
@@ -2042,24 +2069,6 @@ export function CpcaCasesPage() {
       setActiveStep(0);
       toast.push({
         message: "A mesma vítima foi informada mais de uma vez.",
-        severity: "warning",
-      });
-      return;
-    }
-    if (!form.aggressorRank) {
-      toast.push({
-        message: "Informe o posto/graduação do acusado.",
-        severity: "warning",
-      });
-      return;
-    }
-    const incompleteVictim = form.victims.findIndex(
-      (victim) => !victim.victimRank.trim(),
-    );
-    if (incompleteVictim >= 0) {
-      setActiveStep(0);
-      toast.push({
-        message: `Informe o posto/graduação da vítima ${incompleteVictim + 1}.`,
         severity: "warning",
       });
       return;
@@ -2749,51 +2758,57 @@ export function CpcaCasesPage() {
             <Divider />
           </Box>
 
-          {nominalAccess && (
-            <Box sx={{ gridColumn: "1 / -1" }}>
-              <ParticipantIdentityFields
-                key={selectedId || "new"}
-                fieldId="identity-accused"
-                label="Identificação do acusado"
-                value={form.accusedIdentity}
-                workflow={isSmifWorkflow ? "SMIF" : "CPCA"}
-                readOnly={!(isCreateMode ? canCreateCase : canUpdateCase)}
-                onChange={(identity) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    accusedIdentity: identity,
-                    aggressorRank: rankForIdentity(
-                      identity.kind,
-                      prev.aggressorRank,
-                    ),
-                  }))
-                }
-              />
-            </Box>
-          )}
-          {form.accusedIdentity.kind !== "CIVIL" && (
-            <TextField
-              select
-              size="small"
-              label="Posto/grad. acusado"
-              value={form.aggressorRank}
-              onChange={(e) =>
-                setForm((prev) => ({ ...prev, aggressorRank: e.target.value }))
-              }
-              SelectProps={{ MenuProps: RANK_SELECT_MENU_PROPS }}
-            >
-              {rankOptionsWithUnknown
-                .filter(
-                  (rank) =>
-                    form.accusedIdentity.kind !== "MILITAR" || rank !== "Civil",
-                )
-                .map((rank: string) => (
-                  <MenuItem key={rank} value={rank}>
-                    {getRankOptionLabel(rank)}
-                  </MenuItem>
-                ))}
-            </TextField>
-          )}
+          <TextField
+            select
+            required
+            size="small"
+            label="Posto/grad. acusado"
+            disabled={!(isCreateMode ? canCreateCase : canUpdateCase)}
+            value={form.aggressorRank}
+            sx={{ gridColumn: "1 / -1" }}
+            onChange={(e) => {
+              const aggressorRank = e.target.value;
+              setForm((prev) => ({
+                ...prev,
+                aggressorRank,
+                accusedIdentity: identityAfterRankChange(
+                  prev.accusedIdentity,
+                  aggressorRank,
+                ),
+              }));
+            }}
+            SelectProps={{ MenuProps: RANK_SELECT_MENU_PROPS }}
+          >
+            {form.aggressorRank &&
+              !rankOptionsWithUnknown.includes(form.aggressorRank) && (
+                <MenuItem value={form.aggressorRank}>
+                  {getRankOptionLabel(form.aggressorRank)}
+                </MenuItem>
+              )}
+            {rankOptionsWithUnknown.map((rank) => (
+              <MenuItem key={rank} value={rank}>
+                {getRankOptionLabel(rank)}
+              </MenuItem>
+            ))}
+          </TextField>
+          {nominalAccess &&
+            (form.aggressorRank.trim() ||
+              !(isCreateMode ? canCreateCase : canUpdateCase)) && (
+              <Box sx={{ gridColumn: "1 / -1" }}>
+                <ParticipantIdentityFields
+                  key={`${selectedId || "new"}-${form.accusedIdentity.kind || identityKindForRank(form.aggressorRank)}`}
+                  fieldId="identity-accused"
+                  label="Identificação do acusado"
+                  rank={form.aggressorRank}
+                  value={form.accusedIdentity}
+                  workflow={isSmifWorkflow ? "SMIF" : "CPCA"}
+                  readOnly={!(isCreateMode ? canCreateCase : canUpdateCase)}
+                  onChange={(accusedIdentity) =>
+                    setForm((prev) => ({ ...prev, accusedIdentity }))
+                  }
+                />
+              </Box>
+            )}
 
           <TextField
             select

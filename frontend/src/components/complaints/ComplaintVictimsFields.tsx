@@ -21,7 +21,10 @@ import {
 } from "../../features/complaintVictims";
 
 import { ParticipantIdentityFields } from "./ParticipantIdentityFields";
-import { rankForIdentity } from "../../features/complaintIdentity";
+import {
+  identityAfterRankChange,
+  identityKindForRank,
+} from "../../features/complaintIdentity";
 import type { ComplaintWorkflow } from "../../features/complaintsNavigation";
 
 type Option = { value: string; label: string };
@@ -84,13 +87,29 @@ export function ComplaintVictimsFields({
         label={label}
         value={value}
         required={required}
+        disabled={field === "victimRank" && readOnly}
         error={required && !value.trim()}
         helperText={
           required && !value.trim()
             ? "Informe o posto/graduação desta vítima."
             : undefined
         }
-        onChange={(event) => change(victim.id, { [field]: event.target.value })}
+        autoFocus={field === "victimRank" && victim.id === lastAddedId}
+        onChange={(event) => {
+          const next = event.target.value;
+          change(
+            victim.id,
+            field === "victimRank"
+              ? {
+                  victimRank: next,
+                  identity: identityAfterRankChange(
+                    victim.identity,
+                    next,
+                  ),
+                }
+              : { [field]: next },
+          );
+        }}
         slotProps={{
           select: { MenuProps: { PaperProps: { sx: { maxHeight: 320 } } } },
         }}
@@ -167,23 +186,25 @@ export function ComplaintVictimsFields({
             )}
           </Stack>
           <Stack spacing={1.5} sx={{ p: { xs: 1.5, sm: 2 } }}>
-            {nominalAccess && (
+            {select(
+              victim,
+              "victimRank",
+              "Posto/grad. vítima",
+              rankOptions,
+              true,
+            )}
+            {nominalAccess && (readOnly || victim.victimRank.trim()) && (
               <ParticipantIdentityFields
-                autoFocus={victim.id === lastAddedId}
+                key={
+                  victim.identity.kind || identityKindForRank(victim.victimRank)
+                }
                 fieldId={`identity-${victim.id}`}
                 label={`Identificação da vítima ${index + 1}`}
+                rank={victim.victimRank}
                 workflow={workflow}
                 value={victim.identity}
                 readOnly={readOnly}
-                onChange={(identity) =>
-                  change(victim.id, {
-                    identity,
-                    victimRank: rankForIdentity(
-                      identity.kind,
-                      victim.victimRank,
-                    ),
-                  })
-                }
+                onChange={(identity) => change(victim.id, { identity })}
               />
             )}
             <Box
@@ -193,18 +214,6 @@ export function ComplaintVictimsFields({
                 gap: 1.5,
               }}
             >
-              {victim.identity.kind !== "CIVIL" &&
-                select(
-                  victim,
-                  "victimRank",
-                  "Posto/grad. vítima",
-                  rankOptions.filter(
-                    (rank) =>
-                      victim.identity.kind !== "MILITAR" ||
-                      rank.value !== "Civil",
-                  ),
-                  true,
-                )}
               {select(victim, "victimGender", "Sexo da vítima", genderOptions)}
               {select(
                 victim,

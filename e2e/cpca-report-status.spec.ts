@@ -504,7 +504,21 @@ for (const scope of ["CPCA", "SMIF"]) {
     await expect(
       page.getByText("Identificação pendente no reporte · acusado, vítima 1."),
     ).toBeVisible();
-    await second.getByRole("radio", { name: "Militar" }).check();
+    await page
+      .getByRole("button", { name: "Salvar alterações", exact: true })
+      .click();
+    await expect(
+      page
+        .getByRole("alert", { includeHidden: true })
+        .filter({ hasText: "Informe o posto/graduação da vítima 2." }),
+    ).toBeVisible();
+    expect(writes).toHaveLength(0);
+    await expect(second.getByLabel("SARAM")).toHaveCount(0);
+    await select(second, /^Posto\/grad/, "Civil");
+    await second.getByLabel("CPF").fill("52998224725");
+    await select(second, /^Posto\/grad/, "SOLDADO");
+    await expect(second.getByLabel("CPF")).toHaveCount(0);
+    await expect(second.getByLabel("SARAM")).toBeEmpty();
     await second.getByLabel("SARAM").fill("0123456");
     await second.getByRole("button", { name: "Buscar militar" }).click();
     await expect(
@@ -518,16 +532,10 @@ for (const scope of ["CPCA", "SMIF"]) {
     ).toBeVisible();
     expect(writes).toHaveLength(0);
     await second.getByRole("button", { name: "Confirmar nome" }).click();
-    await page
-      .getByRole("button", { name: "Salvar alterações", exact: true })
-      .click();
-    await expect(
-      page
-        .getByRole("alert", { includeHidden: true })
-        .filter({ hasText: "Informe o posto/graduação da vítima 2." }),
-    ).toBeVisible();
-    expect(writes).toHaveLength(0);
     await select(second, /^Posto\/grad/, "CAPITAO");
+    await expect(
+      second.getByText("Nome confirmado · Marina Exemplo"),
+    ).toBeVisible();
     await select(second, /^Sexo da vítima/, "Masculino");
     await select(second, /^Faixa etária/, "31 a 35 anos");
     await select(second, /^Frequência/, "Uma vez");
@@ -730,7 +738,7 @@ for (const scope of ["CPCA", "SMIF"]) {
 
 test("CPCA permite concluir a sindicância e o procedimento posterior antes do primeiro salvamento", async ({
   page,
-}) => {
+}, testInfo) => {
   const { writes } = await setup(page);
   await page.goto("/cpca-cases?scope=CPCA");
   await page
@@ -753,19 +761,28 @@ test("CPCA permite concluir a sindicância e o procedimento posterior antes do p
     name: "Identificação do acusado",
     exact: true,
   });
-  await accused.getByRole("radio", { name: "Civil" }).check();
+  await select(/^Posto\/grad. acusado/, "CAPITAO");
+  await accused.getByLabel("SARAM").fill("0123456");
+  await select(/^Posto\/grad. acusado/, "Civil");
+  await expect(accused.getByLabel("SARAM")).toHaveCount(0);
+  await expect(accused.getByLabel("CPF")).toBeEmpty();
   await accused.getByLabel("CPF").fill("11111111111");
   await expect(accused.getByText("Informe um CPF válido.")).toBeVisible();
   await accused.getByLabel("CPF").fill("52998224725");
   await expect(accused.getByLabel("CPF")).toHaveValue("529.982.247-25");
   await accused.getByLabel("Nome completo").fill("Vicente Exemplo");
   const victim = drawer.getByRole("region", { name: "Vítima 1", exact: true });
-  await victim.getByRole("radio", { name: "Militar" }).check();
+  await victim.getByRole("combobox", { name: /^Posto\/grad/ }).click();
+  await page.getByRole("option", { name: "SOLDADO", exact: true }).click();
   await victim.getByLabel("SARAM").fill("0123456");
   await victim.getByRole("button", { name: "Buscar militar" }).click();
   await victim.getByRole("button", { name: "Confirmar nome" }).click();
-  await victim.getByRole("combobox", { name: /^Posto\/grad/ }).click();
-  await page.getByRole("option", { name: "SOLDADO", exact: true }).click();
+  await drawer
+    .getByText("Dados do acusado", { exact: true })
+    .evaluate((heading) => heading.scrollIntoView({ block: "start" }));
+  await drawer.screenshot({
+    path: testInfo.outputPath("identificacao-por-posto.png"),
+  });
   await drawer
     .getByRole("button", { name: /2\) Acolhimento e proteção/ })
     .click();
@@ -796,6 +813,7 @@ test("CPCA permite concluir a sindicância e o procedimento posterior antes do p
     .click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toMatchObject({
+    aggressorRank: "Civil",
     accusedIdentity: {
       kind: "CIVIL",
       identifier: "52998224725",
@@ -803,6 +821,7 @@ test("CPCA permite concluir a sindicância e o procedimento posterior antes do p
     },
     victims: [
       {
+        victimRank: "SOLDADO",
         identity: {
           kind: "MILITAR",
           identifier: "0123456",

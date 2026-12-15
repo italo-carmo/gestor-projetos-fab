@@ -28,7 +28,7 @@ export function validCpf(value: string) {
 }
 
 export function identityError(value: IdentityForm) {
-  if (!value.kind) return "Selecione Militar ou Civil.";
+  if (!value.kind) return "Informe o posto/graduação.";
   if (value.kind === "MILITAR") {
     return /^\d{7}$/.test(value.identifier) && value.fullName
       ? ""
@@ -44,10 +44,17 @@ export function identityError(value: IdentityForm) {
   return "";
 }
 
-export function rankForIdentity(kind: IdentityForm["kind"], rank: string) {
-  return kind === "CIVIL"
-    ? "Civil"
-    : rank.toLowerCase() === "civil"
-      ? ""
-      : rank;
+export function identityKindForRank(rank: string): IdentityForm["kind"] {
+  const normalized = rank.trim().toUpperCase();
+  if (!normalized) return "";
+  return normalized === "CIVIL" ? "CIVIL" : "MILITAR";
+}
+
+export function identityAfterRankChange(
+  identity: IdentityForm,
+  rank: string,
+): IdentityForm {
+  if (!identity.kind || identity.kind === identityKindForRank(rank))
+    return identity;
+  return emptyIdentity();
 }

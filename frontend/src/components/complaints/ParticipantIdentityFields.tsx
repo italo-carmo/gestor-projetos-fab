@@ -1,13 +1,8 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Alert,
   Box,
   Button,
-  FormControl,
-  FormControlLabel,
-  FormLabel,
-  Radio,
-  RadioGroup,
   Stack,
   TextField,
   Typography,
@@ -15,7 +10,7 @@ import {
 import { api } from "../../api/client";
 import { parseApiError } from "../../app/apiErrors";
 import {
-  emptyIdentity,
+  identityKindForRank,
   maskCpf,
   validCpf,
   type IdentityForm,
@@ -25,7 +20,7 @@ import type { ComplaintWorkflow } from "../../features/complaintsNavigation";
 type Props = {
   label: string;
   fieldId: string;
-  autoFocus?: boolean;
+  rank: string;
   value: IdentityForm;
   onChange: (value: IdentityForm) => void;
   workflow: ComplaintWorkflow;
@@ -35,13 +30,16 @@ type Props = {
 export function ParticipantIdentityFields({
   label,
   fieldId,
-  autoFocus,
-  value,
+  rank,
+  value: identity,
   onChange,
   workflow,
   readOnly,
 }: Props) {
-  const labelId = useId();
+  const value = {
+    ...identity,
+    kind: identity.kind || identityKindForRank(rank),
+  };
   const sequence = useRef(0);
   const [candidate, setCandidate] = useState<{
     identifier: string;
@@ -85,7 +83,7 @@ export function ParticipantIdentityFields({
     return (
       <Box>
         <Typography variant="subtitle2">{label}</Typography>
-        {value.kind ? (
+        {identity.kind ? (
           <>
             <Typography>{value.fullName}</Typography>
             <Typography variant="body2" color="text.secondary">
@@ -110,31 +108,6 @@ export function ParticipantIdentityFields({
       aria-label={label}
       sx={{ minWidth: 0 }}
     >
-      <FormControl required>
-        <FormLabel id={labelId}>{label}</FormLabel>
-        <RadioGroup
-          row
-          aria-labelledby={labelId}
-          value={value.kind}
-          onChange={(e) =>
-            changeIdentity({
-              ...emptyIdentity(),
-              kind: e.target.value as IdentityForm["kind"],
-            })
-          }
-        >
-          <FormControlLabel
-            value="MILITAR"
-            label="Militar"
-            control={<Radio size="small" autoFocus={autoFocus} />}
-          />
-          <FormControlLabel
-            value="CIVIL"
-            label="Civil"
-            control={<Radio size="small" />}
-          />
-        </RadioGroup>
-      </FormControl>
       {value.kind === "CIVIL" && (
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
           <TextField
