@@ -32,6 +32,7 @@ describe('MailService', () => {
       'SMTP_FROM_NAME',
       'SMTP_FROM_EMAIL',
       'SMTP_REJECT_UNAUTHORIZED',
+      'SMTP_TLS_SERVERNAME',
     ]) {
       delete process.env[key];
     }
@@ -69,12 +70,14 @@ describe('MailService', () => {
         host: 'smtp.mail.intraer',
         port: 587,
         secure: false,
+        requireTLS: false,
         auth: {
           user: 'italoibsc@fab.mil.br',
           pass: 'senha-teste',
         },
         tls: {
           rejectUnauthorized: true,
+          servername: undefined,
         },
       }),
     );
@@ -95,6 +98,34 @@ describe('MailService', () => {
       accepted: ['destinatario@fab.mil.br'],
       response: 'queued',
     });
+  });
+
+  it('exige STARTTLS e valida o certificado com o nome SMTP configurado', async () => {
+    const env = {
+      SMTP_HOST: 'smtp.mail.intraer',
+      SMTP_PORT: '587',
+      SMTP_USER: 'remetente@fab.mil.br',
+      SMTP_PASS: 'senha-teste',
+      SMTP_TLS_SERVERNAME: 'smtp.fab.mil.br',
+    };
+
+    await new MailService(new ConfigService(env)).sendMailImmediate({
+      to: 'destinatario@fab.mil.br',
+      subject: 'Teste SMTP',
+      html: '<p>Teste</p>',
+    });
+
+    expect(nodemailer.createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'smtp.mail.intraer',
+        secure: false,
+        requireTLS: true,
+        tls: {
+          rejectUnauthorized: true,
+          servername: 'smtp.fab.mil.br',
+        },
+      }),
+    );
   });
 
   it('registra falha em segundo plano quando a configuracao SMTP esta incompleta', async () => {

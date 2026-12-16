@@ -32,6 +32,7 @@ type MailRuntimeConfig = {
   fromName: string;
   fromEmail: string;
   rejectUnauthorized: boolean;
+  tlsServername?: string;
 };
 
 type MailDeliveryTask = Omit<MailSendOptions, 'to' | 'cc' | 'bcc'> & {
@@ -466,12 +467,14 @@ export class MailService {
         host: runtime.host,
         port: runtime.port,
         secure: runtime.secure,
+        requireTLS: !runtime.secure && Boolean(runtime.tlsServername),
         auth: {
           user: runtime.user,
           pass: runtime.pass,
         },
         tls: {
           rejectUnauthorized: runtime.rejectUnauthorized,
+          servername: runtime.tlsServername,
         },
       });
     }
@@ -526,6 +529,8 @@ export class MailService {
       fromName,
       fromEmail,
       rejectUnauthorized,
+      tlsServername:
+        firstConfig(this.config, 'SMTP_TLS_SERVERNAME') || undefined,
     };
   }
 }
