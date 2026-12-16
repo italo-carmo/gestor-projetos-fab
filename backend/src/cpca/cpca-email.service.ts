@@ -3,11 +3,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   CpcaEmailDeliveryStatus,
   CpcaEmailDispatchStatus,
+  Prisma,
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { throwError } from '../common/http-error';
 import { sanitizeText } from '../common/sanitize';
-import { MailService } from '../mail/mail.service';
+import { MailService, type MailSendOptions } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   hasAnyRole,
@@ -261,6 +262,11 @@ export class CpcaEmailService {
 
   async sendTemplate(dto: SendCpcaEmailDto, user: RbacUser) {
     this.assertAllowedProfile(user);
+    if (dto.dispatchId) {
+      const existing = await this.findOwnDispatch(dto.dispatchId, user.id);
+      if (existing) return { item: this.serializeDispatch(existing) };
+    }
+
     const templateId = this.normalizeId(dto.templateId, 'templateId');
     const template = await this.prisma.cpcaEmailTemplate.findUnique({
       where: { id: templateId },
@@ -280,70 +286,141 @@ export class CpcaEmailService {
     }
 
     const attachments = this.buildMailAttachments(template.attachments ?? []);
-    const dispatch = await this.prisma.cpcaEmailDispatch.create({
-      data: {
-        templateId: template.id,
-        subject: template.subject,
-        bodyHtml: template.bodyHtml,
-        status: CpcaEmailDispatchStatus.QUEUED,
-        totalRecipients: recipients.length,
-        createdById: user.id,
-        deliveries: {
-          create: recipients.map((recipient) => ({
-            templateId: template.id,
-            omId: recipient.omId,
-            presidentUserId: recipient.presidentUserId,
-            omCode: recipient.omCode,
-            omName: recipient.omName,
-            recipientName: recipient.presidentName,
-            recipientEmail: recipient.presidentEmail,
-          })),
+    const { dispatch, isNew } = await this.prisma.cpcaEmailDispatch
+      .create({
+        data: {
+          id: dto.dispatchId ?? undefined,
+          templateId: template.id,
+          subject: template.subject,
+          bodyHtml: template.bodyHtml,
+          status: CpcaEmailDispatchStatus.QUEUED,
+          totalRecipients: recipients.length,
+          createdById: user.id,
+          deliveries: {
+            create: recipients.map((recipient) => ({
+              templateId: template.id,
+              omId: recipient.omId,
+              presidentUserId: recipient.presidentUserId,
+              omCode: recipient.omCode,
+              omName: recipient.omName,
+              recipientName: recipient.presidentName,
+              recipientEmail: recipient.presidentEmail,
+            })),
+          },
         },
-      },
-      include: { deliveries: true },
-    });
+        include: this.dispatchInclude(),
+      })
+      .then((dispatch) => ({ dispatch, isNew: true }))
+      .catch(async (error: unknown) => {
+        if (
+          dto.dispatchId &&
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ) {
+          const existing = await this.findOwnDispatch(dto.dispatchId, user.id);
+          if (existing) return { dispatch: existing, isNew: false };
+        }
+        throw error;
+      });
 
-    let sentCount = 0;
-    let failedCount = 0;
+    if (!isNew) return { item: this.serializeDispatch(dispatch) };
+
+    const processing = this.processDispatch({
+      dispatch,
+      template,
+      recipients,
+      attachments,
+      userId: user.id,
+    });
+    if (dto.dispatchId) {
+      void processing.catch((error: unknown) => {
+        this.logger.error(
+          `Falha ao finalizar o disparo CPCA ${dispatch.id}`,
+          error,
+        );
+      });
+      return { item: this.serializeDispatch(dispatch) };
+    }
+    await processing;
+    return this.getDispatch(dispatch.id, user);
+  }
+
+  private async findOwnDispatch(id: string, userId: string) {
+    const dispatch = await this.prisma.cpcaEmailDispatch.findUnique({
+      where: { id },
+      include: this.dispatchInclude(),
+    });
+    if (dispatch && dispatch.createdById !== userId) {
+      throwError('RBAC_FORBIDDEN');
+    }
+    return dispatch;
+  }
+
+  private async processDispatch({
+    dispatch,
+    template,
+    recipients,
+    attachments,
+    userId,
+  }: {
+    dispatch: DispatchRecord & { deliveries: DeliveryRecord[] };
+    template: TemplateRecord;
+    recipients: CpcaEmailRecipient[];
+    attachments: MailSendOptions['attachments'];
+    userId: string;
+  }) {
     const recipientsByOmId = new Map(
       recipients.map((recipient) => [recipient.omId, recipient]),
     );
 
-    for (const delivery of dispatch.deliveries) {
-      const recipient = recipientsByOmId.get(String(delivery.omId ?? ''));
-      if (!recipient) continue;
-      const subject = personalizeText(template.subject, recipient);
-      const html = personalizeHtml(template.bodyHtml, recipient);
-      const result = await this.mail.sendMailImmediate({
-        to: recipient.presidentEmail,
-        subject,
-        html,
-        text: htmlToText(html),
-        attachments,
-      });
-
-      if (result.ok) {
-        sentCount += 1;
-        await this.prisma.cpcaEmailDelivery.update({
-          where: { id: delivery.id },
-          data: {
-            status: CpcaEmailDeliveryStatus.SENT,
-            errorMessage: null,
-            sentAt: new Date(),
-          },
+    try {
+      for (const delivery of dispatch.deliveries) {
+        const recipient = recipientsByOmId.get(String(delivery.omId ?? ''));
+        if (!recipient) {
+          throw new Error('Destinatário do disparo não encontrado.');
+        }
+        const subject = personalizeText(template.subject, recipient);
+        const html = personalizeHtml(template.bodyHtml, recipient);
+        const result = await this.mail.sendMailImmediate({
+          to: recipient.presidentEmail,
+          subject,
+          html,
+          text: htmlToText(html),
+          attachments,
         });
-      } else {
-        failedCount += 1;
         await this.prisma.cpcaEmailDelivery.update({
           where: { id: delivery.id },
-          data: {
-            status: CpcaEmailDeliveryStatus.FAILED,
-            errorMessage: result.message.slice(0, 4000),
-          },
+          data: result.ok
+            ? {
+                status: CpcaEmailDeliveryStatus.SENT,
+                errorMessage: null,
+                sentAt: new Date(),
+              }
+            : {
+                status: CpcaEmailDeliveryStatus.FAILED,
+                errorMessage: result.message.slice(0, 4000),
+              },
         });
       }
+    } catch (error) {
+      this.logger.error(`Disparo CPCA ${dispatch.id} interrompido`, error);
+      await this.prisma.cpcaEmailDelivery.updateMany({
+        where: {
+          dispatchId: dispatch.id,
+          status: CpcaEmailDeliveryStatus.QUEUED,
+        },
+        data: {
+          status: CpcaEmailDeliveryStatus.FAILED,
+          errorMessage:
+            'O processamento foi interrompido. O envio não pôde ser confirmado.',
+        },
+      });
     }
 
+    const sentCount = await this.prisma.cpcaEmailDelivery.count({
+      where: { dispatchId: dispatch.id, status: CpcaEmailDeliveryStatus.SENT },
+    });
+    const failedCount = dispatch.totalRecipients - sentCount;
     const status =
       failedCount === 0
         ? CpcaEmailDispatchStatus.SENT
@@ -361,14 +438,14 @@ export class CpcaEmailService {
     });
 
     await this.audit.log({
-      userId: user.id,
+      userId,
       resource: 'cpca_emails',
       action: 'send',
       entityId: dispatch.id,
       diffJson: {
         templateId: template.id,
         templateName: template.name,
-        totalRecipients: recipients.length,
+        totalRecipients: dispatch.totalRecipients,
         sentCount,
         failedCount,
       },
@@ -377,7 +454,6 @@ export class CpcaEmailService {
     this.logger.log(
       `Disparo CPCA ${dispatch.id}: ${sentCount} enviados, ${failedCount} falhas.`,
     );
-    return this.getDispatch(dispatch.id, user);
   }
 
   async listDispatches(
@@ -585,6 +661,13 @@ export class CpcaEmailService {
   }
 
   private serializeDispatch(item: DispatchRecord) {
+    const deliveries = item.deliveries ?? [];
+    const sentCount = deliveries.filter(
+      (delivery) => delivery.status === CpcaEmailDeliveryStatus.SENT,
+    ).length;
+    const failedCount = deliveries.filter(
+      (delivery) => delivery.status === CpcaEmailDeliveryStatus.FAILED,
+    ).length;
     return {
       id: item.id,
       templateId: item.templateId,
@@ -593,12 +676,12 @@ export class CpcaEmailService {
       bodyHtml: item.bodyHtml,
       status: item.status,
       totalRecipients: item.totalRecipients,
-      sentCount: item.sentCount,
-      failedCount: item.failedCount,
+      sentCount: item.deliveries ? sentCount : item.sentCount,
+      failedCount: item.deliveries ? failedCount : item.failedCount,
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
       createdBy: item.createdBy ?? null,
-      deliveries: (item.deliveries ?? []).map((delivery) => ({
+      deliveries: deliveries.map((delivery) => ({
         id: delivery.id,
         omId: delivery.omId,
         presidentUserId: delivery.presidentUserId,

@@ -57,6 +57,7 @@ import {
   type CpcaEmailDelivery,
   type CpcaEmailRecipient,
   type CpcaEmailTemplate,
+  isCpcaEmailSendUnconfirmed,
   useCpcaEmailDispatches,
   useCpcaEmailRecipients,
   useCpcaEmailTemplates,
@@ -141,7 +142,7 @@ function escapeAttribute(value: string) {
     .replace(/>/g, "&gt;");
 }
 
-function statusChip(status: string) {
+function statusChip(status: string, isDispatch = false) {
   if (status === "SENT") {
     return (
       <Chip
@@ -158,7 +159,7 @@ function statusChip(status: string) {
         size="small"
         color="warning"
         icon={<ErrorOutlineRoundedIcon />}
-        label="Parcial"
+        label="Concluído com falhas"
       />
     );
   }
@@ -172,7 +173,9 @@ function statusChip(status: string) {
       />
     );
   }
-  return <Chip size="small" color="default" label="Na fila" />;
+  return (
+    <Chip size="small" label={isDispatch ? "Em processamento" : "Pendente"} />
+  );
 }
 
 function EmailRichEditor({
@@ -587,10 +590,17 @@ export function CpcaEmailsPage() {
   const [selectedDispatchId, setSelectedDispatchId] = useState<string | null>(
     null,
   );
+  const [unconfirmedDispatchId, setUnconfirmedDispatchId] = useState<
+    string | null
+  >(null);
 
   const templatesQuery = useCpcaEmailTemplates();
   const recipientsQuery = useCpcaEmailRecipients();
-  const dispatchesQuery = useCpcaEmailDispatches({ limit: 14 });
+  const dispatchesQuery = useCpcaEmailDispatches(
+    { limit: 14 },
+    true,
+    tab === 2,
+  );
   const createTemplate = useCreateCpcaEmailTemplate();
   const updateTemplate = useUpdateCpcaEmailTemplate();
   const deleteTemplate = useDeleteCpcaEmailTemplate();
@@ -616,11 +626,14 @@ export function CpcaEmailsPage() {
   );
   const selectedDispatch = useMemo(
     () =>
-      dispatches.find((item) => item.id === selectedDispatchId) ??
-      dispatches[0] ??
-      null,
+      selectedDispatchId
+        ? (dispatches.find((item) => item.id === selectedDispatchId) ?? null)
+        : (dispatches[0] ?? null),
     [dispatches, selectedDispatchId],
   );
+  const processedCount = selectedDispatch
+    ? selectedDispatch.sentCount + selectedDispatch.failedCount
+    : 0;
 
   useEffect(() => {
     if (draftMode === "new") return;
@@ -823,9 +836,15 @@ export function CpcaEmailsPage() {
   };
 
   const handleSendConfirmed = async () => {
-    if (!selectedTemplate || !sendConfirmMode) return;
+    if (!selectedTemplate || !sendConfirmMode || sendEmail.isPending) return;
+    const dispatchId = Array.from(
+      crypto.getRandomValues(new Uint8Array(16)),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    setUnconfirmedDispatchId(null);
     try {
       const result = await sendEmail.mutateAsync({
+        dispatchId,
         templateId: selectedTemplate.id,
         all: sendConfirmMode === "all",
         recipientOmIds:
@@ -834,6 +853,13 @@ export function CpcaEmailsPage() {
       setSendConfirmMode(null);
       setSelectedDispatchId(result.item.id);
       setTab(2);
+      if (result.item.status === "QUEUED") {
+        toast.push({
+          severity: "info",
+          message: "Disparo registrado. Acompanhe o andamento no Histórico.",
+        });
+        return;
+      }
       toast.push({
         severity:
           result.item.failedCount > 0
@@ -841,9 +867,16 @@ export function CpcaEmailsPage() {
               ? "warning"
               : "error"
             : "success",
-        message: `Envio concluído: ${result.item.sentCount} enviados, ${result.item.failedCount} falhas.`,
+        message: `${result.item.sentCount} envios aceitos pelo servidor de e-mail · ${result.item.failedCount} falhas.`,
       });
     } catch (error) {
+      if (isCpcaEmailSendUnconfirmed(error)) {
+        setSendConfirmMode(null);
+        setUnconfirmedDispatchId(dispatchId);
+        setSelectedDispatchId(dispatchId);
+        setTab(2);
+        return;
+      }
       toast.push({
         severity: "error",
         message: parseApiError(error).message ?? "Falha ao enviar e-mails.",
@@ -885,7 +918,7 @@ export function CpcaEmailsPage() {
 
       {(templatesQuery.isFetching ||
         recipientsQuery.isFetching ||
-        dispatchesQuery.isFetching ||
+        dispatchesQuery.isPending ||
         isBusy) && <LinearProgress />}
 
       <Card>
@@ -1380,7 +1413,7 @@ export function CpcaEmailsPage() {
                             <Typography variant="subtitle2" noWrap>
                               {dispatch.subject}
                             </Typography>
-                            {statusChip(dispatch.status)}
+                            {statusChip(dispatch.status, true)}
                           </Stack>
                           <Typography
                             variant="caption"
@@ -1393,13 +1426,14 @@ export function CpcaEmailsPage() {
                             variant="caption"
                             sx={{ opacity: selected ? 0.86 : 0.72 }}
                           >
-                            {dispatch.sentCount} enviados · {dispatch.failedCount} falhas
+                            {dispatch.sentCount} de {dispatch.totalRecipients}{" "}
+                            aceitos pelo servidor de e-mail · {dispatch.failedCount} falhas
                           </Typography>
                         </Stack>
                       </Button>
                     );
                   })}
-                  {dispatches.length === 0 && (
+                  {dispatchesQuery.isSuccess && dispatches.length === 0 && (
                     <Alert severity="info">Nenhum disparo registrado.</Alert>
                   )}
                 </Stack>
@@ -1423,13 +1457,27 @@ export function CpcaEmailsPage() {
                           {formatDateTime(selectedDispatch.createdAt)}
                         </Typography>
                       </Box>
-                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                        {statusChip(selectedDispatch.status)}
-                        <Chip
-                          label={`${selectedDispatch.totalRecipients} destinatários`}
-                          variant="outlined"
+                      {statusChip(selectedDispatch.status, true)}
+                    </Stack>
+                    <Stack role="status" spacing={0.75}>
+                      <Typography variant="body2">
+                        <strong>
+                          {selectedDispatch.sentCount} de {selectedDispatch.totalRecipients}
+                        </strong>{" "}
+                        aceitos pelo servidor de e-mail · {selectedDispatch.failedCount} falhas
+                        {selectedDispatch.status === "QUEUED" &&
+                          ` · ${Math.max(0, selectedDispatch.totalRecipients - processedCount)} pendentes`}
+                      </Typography>
+                      {selectedDispatch.status === "QUEUED" && (
+                        <LinearProgress
+                          aria-label="Andamento do disparo"
+                          variant="determinate"
+                          value={
+                            (100 * processedCount) /
+                            Math.max(1, selectedDispatch.totalRecipients)
+                          }
                         />
-                      </Stack>
+                      )}
                     </Stack>
                     <TableContainer
                       sx={{
@@ -1457,6 +1505,41 @@ export function CpcaEmailsPage() {
                       </Table>
                     </TableContainer>
                   </Stack>
+                ) : unconfirmedDispatchId &&
+                  unconfirmedDispatchId === selectedDispatchId ? (
+                  <Alert
+                    severity="warning"
+                    action={
+                      <Button
+                        color="inherit"
+                        size="small"
+                        disabled={dispatchesQuery.isFetching}
+                        onClick={() => void dispatchesQuery.refetch()}
+                      >
+                        Atualizar
+                      </Button>
+                    }
+                  >
+                    A solicitação ainda não foi confirmada. Atualize o Histórico para
+                    verificar se o disparo foi registrado antes de enviar novamente.
+                  </Alert>
+                ) : dispatchesQuery.isError ? (
+                  <Alert
+                    severity="error"
+                    action={
+                      <Button
+                        color="inherit"
+                        size="small"
+                        onClick={() => void dispatchesQuery.refetch()}
+                      >
+                        Atualizar
+                      </Button>
+                    }
+                  >
+                    Não foi possível consultar o histórico de envios.
+                  </Alert>
+                ) : dispatchesQuery.isFetching ? (
+                  <Alert severity="info">Carregando o histórico de envios.</Alert>
                 ) : (
                   <Alert severity="info">Selecione um disparo para ver detalhes.</Alert>
                 )}
@@ -1519,7 +1602,11 @@ function DeliveryRow({ delivery }: { delivery: CpcaEmailDelivery }) {
       <TableCell sx={{ maxWidth: 360 }}>
         {delivery.errorMessage ? (
           <Typography variant="caption" color="error" sx={{ whiteSpace: "pre-wrap" }}>
-            {delivery.errorMessage}
+            {delivery.errorMessage === "No recipients defined"
+              ? "O endereço cadastrado não é válido para envio."
+              : delivery.errorMessage.includes("550 5.1.1")
+                ? "O servidor de e-mail rejeitou este endereço (550 5.1.1)."
+                : delivery.errorMessage}
           </Typography>
         ) : (
           <Typography variant="caption" color="text.secondary">

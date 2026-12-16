@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { isAxiosError } from "axios";
 import { api } from "./client";
 import { qk } from "./queryKeys";
 import {
@@ -6812,6 +6813,7 @@ export function useCpcaEmailRecipients(enabled = true) {
 export function useCpcaEmailDispatches(
   filters: { limit?: number } = { limit: 12 },
   enabled = true,
+  refreshProgress = false,
 ) {
   return useQuery({
     queryKey: qk.cpcaEmailDispatches(filters),
@@ -6824,6 +6826,11 @@ export function useCpcaEmailDispatches(
       ).data,
     enabled,
     staleTime: 5_000,
+    refetchInterval: (query) =>
+      refreshProgress &&
+      query.state.data?.items.some((item) => item.status === "QUEUED")
+        ? 5_000
+        : false,
   });
 }
 
@@ -7158,6 +7165,7 @@ export function useSendCpcaEmail() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: {
+      dispatchId: string;
       templateId: string;
       all?: boolean;
       recipientOmIds?: string[];
@@ -7168,11 +7176,18 @@ export function useSendCpcaEmail() {
           payload,
         )
       ).data,
-    onSuccess: () => {
+    retry: (failureCount, error) =>
+      failureCount < 1 && isCpcaEmailSendUnconfirmed(error),
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ["cpcaEmails", "dispatches"] });
-      qc.invalidateQueries({ queryKey: qk.cpcaEmailRecipients });
     },
   });
+}
+
+export function isCpcaEmailSendUnconfirmed(error: unknown) {
+  return (
+    isAxiosError(error) && (!error.response || error.response.status >= 500)
+  );
 }
 
 export function useResolveEmailDeliveryFailure() {

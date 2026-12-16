@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
 
@@ -38,6 +39,10 @@ export class UpdateCpcaEmailTemplateDto {
 }
 
 export class SendCpcaEmailDto {
+  @IsOptional()
+  @Matches(/^[a-f0-9]{32}$/)
+  dispatchId?: string;
+
   @IsString()
   templateId!: string;
 
