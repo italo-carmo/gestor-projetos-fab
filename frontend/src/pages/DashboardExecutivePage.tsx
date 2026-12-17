@@ -22,6 +22,7 @@ import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Bar, BarChart, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis } from 'recharts';
+import { getOmLabelParts } from '../app/omLabel';
 import { useExecutiveDashboard, useMe } from '../api/hooks';
 import { can } from '../app/rbac';
 import { EmptyState } from '../components/states/EmptyState';
@@ -1220,7 +1221,10 @@ export function DashboardExecutivePage() {
                           {item.localityCode || item.localityName}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {item.localityName || '-'} • Comando: {item.commandName || '-'}
+                          {[
+                            getOmLabelParts(item.localityCode, item.localityName).secondary,
+                            `Comando: ${item.commandName || '-'}`,
+                          ].filter(Boolean).join(' • ')}
                         </Typography>
                       </Box>
                       <Stack direction="row" spacing={1} alignItems="center">

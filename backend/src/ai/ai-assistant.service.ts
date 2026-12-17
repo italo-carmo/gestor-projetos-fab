@@ -11,6 +11,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { formatOmLabel } from '../common/om-label';
 import { ActivitiesService } from '../activities/activities.service';
 import {
   LitellmService,
@@ -2282,7 +2283,7 @@ export class AiAssistantService {
     const response = await this.missions.listLocalityOptions(scope, user);
     return (response?.items ?? []).map((item: any) => ({
       value: String(item.id),
-      label: item.code ? `${item.code} - ${item.name}` : String(item.name),
+      label: formatOmLabel(item.code, item.name),
     }));
   }
 
@@ -2298,7 +2299,7 @@ export class AiAssistantService {
     });
     return items.map((item) => ({
       value: item.id,
-      label: item.code ? `${item.code} - ${item.name}` : item.name,
+      label: formatOmLabel(item.code, item.name),
       description: item.uf ? `UF ${item.uf}` : null,
     }));
   }
@@ -2319,7 +2320,7 @@ export class AiAssistantService {
     });
     return items.map((item) => ({
       value: item.id,
-      label: item.code ? `${item.code} - ${item.name}` : item.name,
+      label: formatOmLabel(item.code, item.name),
       description: item.uf ? `UF ${item.uf}` : null,
     }));
   }
@@ -2388,7 +2389,7 @@ export class AiAssistantService {
         select: { id: true, code: true, name: true },
       });
       return items
-        .map((item) => (item.code ? `${item.code} - ${item.name}` : item.name))
+        .map((item) => formatOmLabel(item.code, item.name))
         .join(', ');
     };
 
@@ -3364,7 +3365,7 @@ export class AiAssistantService {
       'Fatos da missão:',
       `- Título: ${String(mission?.title ?? '').trim()}`,
       `- Descrição: ${String(mission?.description ?? '').trim() || 'não informada'}`,
-      `- Localidade: ${String(mission?.locality?.code ?? '').trim()} - ${String(mission?.locality?.name ?? '').trim()}`,
+      `- Localidade: ${formatOmLabel(mission?.locality?.code, mission?.locality?.name) || 'não informada'}`,
       `- Período: ${missionPeriod}`,
       `- Participantes cadastrados na missão: ${Array.isArray(mission?.participants) ? mission.participants.length : 0}`,
       '',
@@ -3952,15 +3953,12 @@ export class AiAssistantService {
       );
     }
     const mission = (await this.missions.getById(missionId, user)) as any;
-    const localityName = String(mission?.locality?.name ?? '').trim();
-    const localityCode = String(mission?.locality?.code ?? '').trim();
     return {
       missionTitle: String(mission?.title ?? '').trim(),
       missionScope: String(mission?.scope ?? 'SMIF').trim(),
       fallbackLocation:
-        localityName || localityCode
-          ? [localityCode, localityName].filter(Boolean).join(' - ')
-          : 'A definir',
+        formatOmLabel(mission?.locality?.code, mission?.locality?.name) ||
+        'A definir',
     };
   }
 

@@ -64,6 +64,7 @@ import {
   useState,
 } from "react";
 import { useSearchParams } from "react-router-dom";
+import { formatOmNameWithCode } from "../app/omLabel";
 import {
   useActivities,
   useActivityResponsibleUsers,
@@ -1494,7 +1495,7 @@ export function MissionsPage() {
     () =>
       missionLocalityRows.map((row) => ({
         id: row.id,
-        name: row.code ? `${row.name} (${row.code})` : row.name,
+        name: formatOmNameWithCode(row.name, row.code),
       })),
     [missionLocalityRows],
   );

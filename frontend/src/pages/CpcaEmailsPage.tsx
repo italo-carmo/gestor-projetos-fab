@@ -69,6 +69,7 @@ import {
   useUploadCpcaEmailAttachment,
 } from "../api/hooks";
 import { parseApiError } from "../app/apiErrors";
+import { formatOmLabel, getOmLabelParts } from "../app/omLabel";
 import { useToast } from "../app/toast";
 import { ConfirmDialog } from "../components/dialogs/ConfirmDialog";
 
@@ -116,16 +117,6 @@ function formatFileSize(value: number | null | undefined) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-function formatOmLabel(item: {
-  omCode?: string | null;
-  omName?: string | null;
-}) {
-  const code = String(item.omCode ?? "").trim();
-  const name = String(item.omName ?? "").trim();
-  if (code && name) return `${code} - ${name}`;
-  return code || name || "-";
 }
 
 function stripHtmlToText(html: string | null | undefined) {
@@ -1339,6 +1330,13 @@ export function CpcaEmailsPage() {
                   <TableBody>
                     {filteredRecipients.map((recipient) => {
                       const selected = selectedRecipientSet.has(recipient.omId);
+                      const { primary, secondary } = getOmLabelParts(
+                        recipient.omCode,
+                        recipient.omName,
+                      );
+                      const details = [secondary, recipient.omUf]
+                        .filter(Boolean)
+                        .join(" · ");
                       return (
                         <TableRow
                           key={recipient.omId}
@@ -1352,12 +1350,16 @@ export function CpcaEmailsPage() {
                           </TableCell>
                           <TableCell>
                             <Typography variant="body2" fontWeight={700}>
-                              {recipient.omCode}
+                              {primary || "-"}
                             </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              {recipient.omName}
-                              {recipient.omUf ? ` · ${recipient.omUf}` : ""}
-                            </Typography>
+                            {details && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                              >
+                                {details}
+                              </Typography>
+                            )}
                           </TableCell>
                           <TableCell>{recipient.presidentName}</TableCell>
                           <TableCell>{recipient.presidentEmail}</TableCell>
@@ -1590,7 +1592,7 @@ function DeliveryRow({ delivery }: { delivery: CpcaEmailDelivery }) {
       <TableCell>{statusChip(delivery.status)}</TableCell>
       <TableCell>
         <Typography variant="body2" fontWeight={700}>
-          {formatOmLabel(delivery)}
+          {formatOmLabel(delivery.omCode, delivery.omName) || "-"}
         </Typography>
       </TableCell>
       <TableCell>

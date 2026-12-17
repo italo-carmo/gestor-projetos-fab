@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import PDFDocument from 'pdfkit';
+import { formatOmNameWithCode } from '../common/om-label';
 import { PrismaService } from '../prisma/prisma.service';
 import { throwError } from '../common/http-error';
 import { AuditService } from '../audit/audit.service';
@@ -2899,9 +2900,8 @@ export class MissionsService {
 
     const logoPath = this.findScheduleLogoPath();
     const missionTitle = mission.title || 'Missão sem título';
-    const missionLocality = mission.locality
-      ? `${mission.locality.name} (${mission.locality.code})`
-      : '-';
+    const missionLocality =
+      formatOmNameWithCode(mission.locality?.name, mission.locality?.code) || '-';
     const missionTimeZone = this.missionPdfTimeZone;
     const missionPeriod = `${this.formatMissionPeriodDate(mission.startDate)} a ${this.formatMissionPeriodDate(mission.endDate)}`;
     const participantOmSuffixes =
@@ -3703,9 +3703,7 @@ export class MissionsService {
     doc.moveDown(1.4);
     writeMetadataRow(
       'Localidade',
-      mission.locality
-        ? `${mission.locality.name} (${mission.locality.code ?? '-'})`
-        : '-',
+      formatOmNameWithCode(mission.locality?.name, mission.locality?.code) || '-',
     );
     writeMetadataRow(
       'Período',

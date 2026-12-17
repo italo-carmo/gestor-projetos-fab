@@ -1,3 +1,5 @@
+import { formatOmLabel, normalizeOmLabelSpacing } from "../app/omLabel";
+
 export const CPCA_CHECKLIST_ITEM_ORDER = [
   "EMAIL_DIRETO_RELATOS",
   "LINK_INTRAER_CPCA",
@@ -252,38 +254,19 @@ export function formatCpcaChecklistDate(value: string | null | undefined) {
 }
 
 export function normalizeCpcaChecklistOmCode(value: string | null | undefined) {
-  const raw = String(value ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!raw) return "";
-  return raw.replace(
-    /^(\d+\s*\/\s*\d+)\s*([A-Za-z].*)$/,
-    (_match, prefix, suffix) => {
-      const compactPrefix = String(prefix).replace(/\s+/g, "");
-      return `${compactPrefix} ${String(suffix).trim()}`;
-    },
-  );
+  return normalizeOmLabelSpacing(value);
 }
 
 export function formatCpcaChecklistOmLabel(
   code: string | null | undefined,
   name: string | null | undefined,
 ) {
-  const normalizedCode = normalizeCpcaChecklistOmCode(code);
-  const normalizedName = normalizeCpcaChecklistOmCode(name);
-
-  if (normalizedCode && normalizedName) {
-    if (
-      normalizedCode.localeCompare(normalizedName, "pt-BR", {
-        sensitivity: "base",
-      }) === 0
-    ) {
-      return normalizedCode;
-    }
-    return `${normalizedCode} - ${normalizedName}`;
-  }
-
-  return normalizedCode || normalizedName || "-";
+  return (
+    formatOmLabel(
+      normalizeCpcaChecklistOmCode(code),
+      normalizeCpcaChecklistOmCode(name),
+    ) || "-"
+  );
 }
 
 export function buildCpcaChecklistOmOptions(

@@ -1,5 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { formatOmLabel } from '../common/om-label';
 import {
   LitellmService,
   ChatMessage,
@@ -4480,7 +4481,7 @@ export class AiService {
       lines.push(`## OMs que mais puxam ${higher.uf}`);
       topOms.forEach((item: any) => {
         lines.push(
-          `- ${item.code} - ${item.name} | score ${item.riskScore} | cobertura ${item.coverageType} | ${this.describeActionAgentOmRisk(item, sourceProfile)}`,
+          `- ${this.formatActionAgentOmLabel(item)} | score ${item.riskScore} | cobertura ${item.coverageType} | ${this.describeActionAgentOmRisk(item, sourceProfile)}`,
         );
         lines.push(`  Link: ${item.link}`);
       });
@@ -4522,7 +4523,7 @@ export class AiService {
     ];
     uncoveredOms.forEach((item: any) => {
       lines.push(
-        `- ${item.code} - ${item.name} | ${item.uf} | score ${item.riskScore} | ${this.describeActionAgentCoverageGap(item, sourceProfile)}`,
+        `- ${this.formatActionAgentOmLabel(item)} | ${item.uf} | score ${item.riskScore} | ${this.describeActionAgentCoverageGap(item, sourceProfile)}`,
       );
       lines.push(`  Link: ${item.link}`);
     });
@@ -4653,7 +4654,7 @@ export class AiService {
     const sourceProfile = this.buildActionAgentSourceProfile(sourceIds);
     const lines = [
       '## Resposta direta',
-      `${om.code} - ${om.name} aparece no radar porque combina score ${om.riskScore}, cobertura ${om.coverageType} e sinais institucionais relevantes no recorte.`,
+      `${this.formatActionAgentOmLabel(om)} aparece no radar porque combina score ${om.riskScore}, cobertura ${om.coverageType} e sinais institucionais relevantes no recorte.`,
       '',
       '## Fatores do score',
       `- Cobertura CPCA: ${om.coverageType}.`,
@@ -4687,8 +4688,8 @@ export class AiService {
       `${higher.code} ficou acima de ${lower.code} porque apresenta risco agregado maior e condicionantes mais críticos neste recorte.`,
       '',
       '## Comparação objetiva',
-      `- ${higher.code} - ${higher.name}: score ${higher.riskScore}, cobertura ${higher.coverageType}, reportes abertos ${higher.complaints?.openCases ?? 0}, retaliação ${higher.complaints?.retaliationCases ?? 0}, pesquisa ${higher.surveyRate}%, violência doméstica ${higher.domesticRate}%.`,
-      `- ${lower.code} - ${lower.name}: score ${lower.riskScore}, cobertura ${lower.coverageType}, reportes abertos ${lower.complaints?.openCases ?? 0}, retaliação ${lower.complaints?.retaliationCases ?? 0}, pesquisa ${lower.surveyRate}%, violência doméstica ${lower.domesticRate}%.`,
+      `- ${this.formatActionAgentOmLabel(higher)}: score ${higher.riskScore}, cobertura ${higher.coverageType}, reportes abertos ${higher.complaints?.openCases ?? 0}, retaliação ${higher.complaints?.retaliationCases ?? 0}, pesquisa ${higher.surveyRate}%, violência doméstica ${higher.domesticRate}%.`,
+      `- ${this.formatActionAgentOmLabel(lower)}: score ${lower.riskScore}, cobertura ${lower.coverageType}, reportes abertos ${lower.complaints?.openCases ?? 0}, retaliação ${lower.complaints?.retaliationCases ?? 0}, pesquisa ${lower.surveyRate}%, violência doméstica ${lower.domesticRate}%.`,
       '',
       '## Fatores que explicam a diferença',
       ...reasons.map((reason) => `- ${reason}`),
@@ -5307,7 +5308,7 @@ export class AiService {
         omId,
         omCode: code,
         omName: name || code,
-        title: name ? `${code} - ${name}` : code,
+        title: formatOmLabel(code, name),
         uf,
         score: Number(item.riskScore ?? item.score ?? 0),
         reason:
@@ -6113,10 +6114,7 @@ export class AiService {
   }
 
   private formatActionAgentOmLabel(item: any) {
-    const code = String(item?.code ?? '').trim();
-    const name = String(item?.name ?? '').trim();
-    if (code && name) return `${code} - ${name}`;
-    return code || name || 'OM não identificada';
+    return formatOmLabel(item?.code, item?.name) || 'OM não identificada';
   }
 
   private describeActionAgentOmRisk(

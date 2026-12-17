@@ -25,11 +25,14 @@ it('registra o disparo antes da resposta do SMTP e acompanha uma única execuç�
   };
   const dispatchId = 'a'.repeat(32);
   const now = new Date();
-  const deliveries = ['om1', 'om2'].map((omId) => ({
+  const deliveries = [
+    { omId: 'om1', omCode: 'AFA', omName: 'AFA' },
+    { omId: 'om2', omCode: 'BACO', omName: 'Base Aérea de Canoas' },
+  ].map(({ omId, omCode, omName }) => ({
     id: omId,
     omId,
-    omCode: omId,
-    omName: omId,
+    omCode,
+    omName,
     presidentUserId: omId,
     recipientName: omId,
     recipientEmail: `${omId}@example.com`,
@@ -42,8 +45,8 @@ it('registra o disparo antes da resposta do SMTP e acompanha uma única execuç�
   const template = {
     id: 'modelo',
     name: 'Comunicado',
-    subject: 'Comunicado',
-    bodyHtml: '<p>Mensagem</p>',
+    subject: 'Comunicado {{om}}',
+    bodyHtml: '<p>Mensagem para {{om}}</p>',
     attachments: [],
   };
   const dispatch = {
@@ -146,4 +149,18 @@ it('registra o disparo antes da resposta do SMTP e acompanha uma única execuç�
     item: { status: 'PARTIAL', sentCount: 1, failedCount: 1 },
   });
   expect(sendMailImmediate).toHaveBeenCalledTimes(2);
+  expect(sendMailImmediate).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      subject: 'Comunicado AFA',
+      html: '<p>Mensagem para AFA</p>',
+    }),
+  );
+  expect(sendMailImmediate).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      subject: 'Comunicado BACO - Base Aérea de Canoas',
+      html: '<p>Mensagem para BACO - Base Aérea de Canoas</p>',
+    }),
+  );
 });

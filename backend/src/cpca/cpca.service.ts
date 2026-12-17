@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { formatOmLabel } from '../common/om-label';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { throwError } from '../common/http-error';
@@ -5583,12 +5584,7 @@ export class CpcaService {
   }
 
   private formatCpcaAiOmLabel(item: any) {
-    const code = String(item?.code ?? '').trim();
-    const name = String(item?.name ?? '').trim();
-    if (code && name && code !== name) {
-      return `${code} • ${name}`;
-    }
-    return code || name || 'OM não identificada';
+    return formatOmLabel(item?.code, item?.name, ' • ') || 'OM não identificada';
   }
 
   private matchesCpcaAiQuery(item: CpcaAiContextCase, query: string) {

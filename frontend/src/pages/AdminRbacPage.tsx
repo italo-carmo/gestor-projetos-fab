@@ -32,6 +32,7 @@ import EditRoundedIcon from "@mui/icons-material/EditRounded";
 import LockResetRoundedIcon from "@mui/icons-material/LockResetRounded";
 import DeleteRoundedIcon from "@mui/icons-material/DeleteRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import { formatOmNameWithCode } from "../app/omLabel";
 import { can } from "../app/rbac";
 import { canDeleteUserAccessInUi } from "../features/adminUsers";
 import {
@@ -1230,7 +1231,7 @@ export function AdminRbacPage() {
                         setLdapLocalityId(value?.id ?? "")
                       }
                       getOptionLabel={(option) =>
-                        `${option.name} (${option.code})`
+                        formatOmNameWithCode(option.name, option.code)
                       }
                       isOptionEqualToValue={(option, value) =>
                         option.id === value.id
@@ -1951,7 +1952,7 @@ export function AdminRbacPage() {
                   ) ?? null
                 }
                 onChange={(_event, value) => setEditLocalityId(value?.id ?? "")}
-                getOptionLabel={(option) => `${option.name} (${option.code})`}
+                getOptionLabel={(option) => formatOmNameWithCode(option.name, option.code)}
                 isOptionEqualToValue={(option, value) => option.id === value.id}
                 renderInput={(params) => (
                   <TextField

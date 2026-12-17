@@ -33,6 +33,7 @@ import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
 import EditRoundedIcon from "@mui/icons-material/EditRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import { useEffect, useMemo, useState } from "react";
+import { getOmLabelParts } from "../app/omLabel";
 import {
   useDeleteLibraryDocument,
   useDeleteLibraryPhoto,
@@ -672,7 +673,7 @@ export function LibraryPage() {
                           noWrap
                           sx={{ mt: { xs: 0.9, sm: 0.3 } }}
                         >
-                          {locality.name}
+                          {getOmLabelParts(locality.code, locality.name).secondary}
                         </Typography>
                       </Box>
                       <Stack direction="row" alignItems="center" spacing={0.6}>

@@ -29,6 +29,7 @@ import {
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { formatOmNameWithCode, getOmLabelParts } from '../app/omLabel';
 import {
   useDashboardNational,
   useDashboardRecruits,
@@ -858,13 +859,11 @@ export function GsdRecruitsPage() {
                     >
                       <TableCell>
                         <Typography variant="body2" fontWeight={600}>
-                          {locality.name}
+                          {locality.name || locality.code}
                         </Typography>
-                        {locality.code && (
-                          <Typography variant="caption" color="text.secondary">
-                            {locality.code}
-                          </Typography>
-                        )}
+                        <Typography variant="caption" color="text.secondary">
+                          {getOmLabelParts(locality.name, locality.code).secondary}
+                        </Typography>
                       </TableCell>
                       <TableCell>{locality.recruitsFemaleCountCurrent ?? 0}</TableCell>
                       <TableCell>
@@ -952,13 +951,11 @@ export function GsdRecruitsPage() {
                           <TableRow key={locality.localityId} hover>
                             <TableCell>
                               <Typography variant="body2" fontWeight={600}>
-                                {locality.localityName}
+                                {locality.localityName || locality.code}
                               </Typography>
-                              {locality.code && (
-                                <Typography variant="caption" color="text.secondary">
-                                  {locality.code}
-                                </Typography>
-                              )}
+                              <Typography variant="caption" color="text.secondary">
+                                {getOmLabelParts(locality.localityName, locality.code).secondary}
+                              </Typography>
                             </TableCell>
                             <TableCell align="right">
                               {locality.recruitsFemaleCountCurrent ?? 0}
@@ -1024,7 +1021,7 @@ export function GsdRecruitsPage() {
                           key={locality.localityId}
                           value={String(locality.localityId)}
                         >
-                          {locality.localityName} ({locality.code})
+                          {formatOmNameWithCode(locality.localityName, locality.code)}
                         </MenuItem>
                       ))}
                     </TextField>
@@ -1265,7 +1262,7 @@ export function GsdRecruitsPage() {
                   options={omOptions}
                   value={omOptions.find((option) => option.id === bulkDestinationLocalityId) ?? null}
                   onChange={(_, option) => setBulkDestinationLocalityId(option?.id ?? '')}
-                  getOptionLabel={(option) => option.code ? `${option.name} (${option.code})` : option.name}
+                  getOptionLabel={(option) => formatOmNameWithCode(option.name, option.code)}
                   isOptionEqualToValue={(option, value) => option.id === value.id}
                   renderInput={(params) => <TextField {...params} label="OM de destino" />}
                   sx={{ minWidth: 300 }}
@@ -1400,7 +1397,7 @@ export function GsdRecruitsPage() {
                                     ),
                                   )
                                 }
-                                getOptionLabel={(option) => option.code ? `${option.name} (${option.code})` : option.name}
+                                getOptionLabel={(option) => formatOmNameWithCode(option.name, option.code)}
                                 isOptionEqualToValue={(option, value) => option.id === value.id}
                                 renderInput={(params) => <TextField {...params} size="small" placeholder="Selecione a OM" />}
                                 sx={{ minWidth: 220 }}

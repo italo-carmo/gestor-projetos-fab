@@ -13,6 +13,7 @@ import {
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { formatOmLabel } from "../app/omLabel";
 import {
   useCreateOrgChartAssignment,
   useCreateElo,
@@ -141,9 +142,7 @@ export function ElosPage() {
     const items = (omsCatalogQuery.data?.items ?? []) as any[];
     const base = items.map((item) => ({
       value: String(item.name ?? "").trim(),
-      label: String(item.code ?? "").trim()
-        ? `${String(item.code).trim()} - ${String(item.name ?? "").trim()}`
-        : String(item.name ?? "").trim(),
+      label: formatOmLabel(item.code, item.name),
     })).filter((item) => item.value);
 
     const withCurrentValues = new Map(base.map((item) => [item.value, item]));

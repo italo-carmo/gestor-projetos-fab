@@ -34,6 +34,7 @@ import RuleFolderRoundedIcon from "@mui/icons-material/RuleFolderRounded";
 import VerifiedRoundedIcon from "@mui/icons-material/VerifiedRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import { useMemo, useState } from "react";
+import { formatOmLabel } from "../../app/omLabel";
 import {
   useApplyBiNormalization,
   useApplyReadyBiNormalization,
@@ -867,7 +868,7 @@ export function BiNormalizationTab() {
               value={selectedOm}
               onChange={(_event, value) => setSelectedOm(value)}
               getOptionLabel={(option: any) =>
-                `${option.code} — ${option.name}${option.uf ? ` (${option.uf})` : ""}`
+                `${formatOmLabel(option.code, option.name, " — ")}${option.uf ? ` (${option.uf})` : ""}`
               }
               isOptionEqualToValue={(option: any, value: any) =>
                 option.id === value.id

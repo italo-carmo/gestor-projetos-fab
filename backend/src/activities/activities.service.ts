@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, createHmac } from 'node:crypto';
 import PDFDocument from 'pdfkit';
+import { formatOmNameWithCode } from '../common/om-label';
 import { PrismaService } from '../prisma/prisma.service';
 import { throwError } from '../common/http-error';
 import { AuditService } from '../audit/audit.service';
@@ -1699,7 +1700,10 @@ export class ActivitiesService {
     writeLine(
       'Localidade',
       (activity as any).locality
-        ? `${(activity as any).locality.name} (${(activity as any).locality.code})`
+        ? formatOmNameWithCode(
+            (activity as any).locality.name,
+            (activity as any).locality.code,
+          )
         : 'Não vinculada',
     );
     writeLine('Especialidade', this.formatActivitySpecialtiesLabel(activity));

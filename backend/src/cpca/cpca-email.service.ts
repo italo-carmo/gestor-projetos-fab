@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { throwError } from '../common/http-error';
+import { formatOmLabel } from '../common/om-label';
 import { sanitizeText } from '../common/sanitize';
 import { MailService, type MailSendOptions } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -762,9 +763,7 @@ function personalizationEntries(
   html: boolean,
 ): Array<[string, string]> {
   const value = (input: string) => (html ? escapeHtml(input) : input);
-  const omLabel = recipient.omCode
-    ? `${recipient.omCode} - ${recipient.omName}`
-    : recipient.omName;
+  const omLabel = formatOmLabel(recipient.omCode, recipient.omName);
   return [
     ['{{presidente}}', value(recipient.presidentName)],
     ['{{nome_presidente}}', value(recipient.presidentName)],

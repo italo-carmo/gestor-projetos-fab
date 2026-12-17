@@ -46,6 +46,7 @@ import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import { useEffect, useMemo, useState } from "react";
 import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
+import { formatOmLabel as formatOmCodeAndName } from "../app/omLabel";
 import {
   useCpcaCase,
   useCpcaCases,
@@ -676,17 +677,7 @@ function createDefaultForm() {
 }
 
 function formatOmLabel(locality: any) {
-  const code = String(locality?.code ?? "").trim();
-  const name = String(locality?.name ?? "").trim();
-  if (
-    code &&
-    name &&
-    code.localeCompare(name, "pt-BR", { sensitivity: "accent" }) === 0
-  ) {
-    return code;
-  }
-  if (code && name) return `${code} - ${name}`;
-  return code || name || "-";
+  return formatOmCodeAndName(locality?.code, locality?.name) || "-";
 }
 
 function toNullable(value: string) {
@@ -877,12 +868,6 @@ function formatHistoryActor(actor: any) {
   const email = String(actor?.email ?? "").trim();
   if (name && email) return `${name} (${email})`;
   return name || email || "Sistema";
-}
-
-function formatHistoryOm(om: any) {
-  const code = String(om?.code ?? "").trim();
-  const name = String(om?.name ?? "").trim();
-  return code && name ? `${code} - ${name}` : code || name || "-";
 }
 
 function formatDateTimePtBr(value: unknown) {
@@ -4655,7 +4640,7 @@ export function CpcaCasesPage() {
                               </Typography>
                             </TableCell>
                             <TableCell sx={{ minWidth: 180 }}>
-                              {formatHistoryOm(entry.om)}
+                              {formatOmLabel(entry.om)}
                             </TableCell>
                             <TableCell sx={{ minWidth: 220 }}>
                               {formatHistoryActor(entry.actor)}

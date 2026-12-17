@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { formatOmNameWithCode, getOmLabelParts } from '../app/omLabel';
 import { useDashboardRecruits } from '../api/hooks';
 import { EmptyState } from '../components/states/EmptyState';
 import { ErrorState } from '../components/states/ErrorState';
@@ -114,13 +115,11 @@ export function RecruitsHistoryPage() {
                     <TableRow key={loc.localityId} hover>
                       <TableCell>
                         <Typography variant="body2" fontWeight={600}>
-                          {loc.localityName}
+                          {loc.localityName || loc.code}
                         </Typography>
-                        {loc.code && (
-                          <Typography variant="caption" color="text.secondary">
-                            {loc.code}
-                          </Typography>
-                        )}
+                        <Typography variant="caption" color="text.secondary">
+                          {getOmLabelParts(loc.localityName, loc.code).secondary}
+                        </Typography>
                       </TableCell>
                       <TableCell align="right">{loc.recruitsFemaleCountCurrent ?? 0}</TableCell>
                       <TableCell>
@@ -171,7 +170,7 @@ export function RecruitsHistoryPage() {
               <MenuItem value="">Selecione uma localidade</MenuItem>
               {byLocality.map((loc: any) => (
                 <MenuItem key={loc.localityId} value={loc.localityId}>
-                  {loc.localityName} ({loc.code})
+                  {formatOmNameWithCode(loc.localityName, loc.code)}
                 </MenuItem>
               ))}
             </TextField>

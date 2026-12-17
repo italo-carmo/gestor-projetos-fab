@@ -10,6 +10,7 @@ import {
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
+import { formatOmLabel } from '../common/om-label';
 import { PrismaService } from '../prisma/prisma.service';
 import { throwError } from '../common/http-error';
 import type { RbacUser } from '../rbac/rbac.types';
@@ -1898,7 +1899,7 @@ export class DocumentsService {
     }
 
     for (const item of localities) {
-      const label = item.code ? `${item.code} - ${item.name}` : item.name;
+      const label = formatOmLabel(item.code, item.name);
       labelByTypeAndId.set(`${DocumentLinkEntity.LOCALITY}:${item.id}`, label);
     }
 

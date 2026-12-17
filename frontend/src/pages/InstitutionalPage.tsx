@@ -19,6 +19,7 @@ import VolunteerActivismRoundedIcon from "@mui/icons-material/VolunteerActivismR
 import WorkspacesRoundedIcon from "@mui/icons-material/WorkspacesRounded";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { formatOmLabel } from "../app/omLabel";
 import { useInstitutionalPage } from "../api/hooks";
 import { api } from "../api/client";
 import { BrazilMissionMap } from "../components/institutional/BrazilMissionMap";
@@ -626,7 +627,11 @@ export function InstitutionalPage() {
                           <span className={`institutional-status-chip is-${action.status.toLowerCase()}`}>{STATUS_LABEL[action.status]}</span>
                         </div>
                         <h3>{action.title}</h3>
-                        <p className="institutional-action-card__location"><LocationOnRoundedIcon /> {action.locality.code} • {action.locality.name}{action.locality.uf ? `/${action.locality.uf}` : ""}</p>
+                        <p className="institutional-action-card__location">
+                          <LocationOnRoundedIcon />
+                          {formatOmLabel(action.locality.code, action.locality.name, " • ")}
+                          {action.locality.uf ? `/${action.locality.uf}` : ""}
+                        </p>
                         {action.summary ? <p>{action.summary}</p> : null}
                       </div>
                     </article>

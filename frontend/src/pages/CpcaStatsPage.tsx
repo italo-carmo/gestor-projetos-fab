@@ -36,6 +36,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { getOmLabelParts } from "../app/omLabel";
 import {
   canViewComplaintReports,
   hasAnyRole,
@@ -1345,7 +1346,7 @@ export function CpcaStatsPage() {
                                 variant="caption"
                                 color="text.secondary"
                               >
-                                {item.localityName}
+                                {getOmLabelParts(item.localityCode, item.localityName).secondary}
                               </Typography>
                             </TableCell>
                             <TableCell align="right">
