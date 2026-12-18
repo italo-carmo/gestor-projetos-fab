@@ -1,6 +1,10 @@
 export type ComplaintWorkflow = "CPCA" | "SMIF";
 export type ComplaintOriginFilter = ComplaintWorkflow | "ALL";
 
+export function readComplaintYearFilter(value: string) {
+  return /^\d{4}$/.test(value) && value !== "0000" ? value : undefined;
+}
+
 const COMPLAINT_FILTER_PARAMS = [
   "caseId",
   "q",

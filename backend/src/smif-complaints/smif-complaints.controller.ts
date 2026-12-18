@@ -138,9 +138,21 @@ export class SmifComplaintsController {
   @RequirePermission('smif_complaints', 'view')
   participantStats(
     @CurrentUser() user: RbacUser,
-    @Query('localityId') localityId?: string,
+    @Query('localityId') localityId: string | undefined,
+    @Query('complaintType') complaintType: string | undefined,
+    @Query('incidentYear') incidentYear: string | undefined,
+    @Query('reportedYear') reportedYear: string | undefined,
+    @Query('procedureType') procedureType: string | undefined,
+    @Query('status') status: string | undefined,
   ) {
-    return this.smifComplaints.participantStats(user, localityId);
+    return this.smifComplaints.participantStats(user, {
+      localityId,
+      complaintType,
+      incidentYear,
+      reportedYear,
+      procedureType,
+      status,
+    });
   }
 
   @Post('military-lookup')

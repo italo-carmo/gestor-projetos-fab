@@ -148,14 +148,16 @@ export async function resolveParticipants(
 }
 
 type CaseLink = { id: string; caseNumber: string; workflowScope: string };
-export function rankParticipants(rows: (Participant & { report: CaseLink })[]) {
+export function rankParticipants<Report extends CaseLink>(
+  rows: (Participant & { report: Report })[],
+) {
   type Group = {
     id: string;
     role: Participant['role'];
     kind: Participant['kind'];
     fullName: string;
     ending: string;
-    cases: CaseLink[];
+    cases: Report[];
   };
   const groups = new Map<string, Group>();
   // The unique constraint gives each participant at most one entry per role and case.

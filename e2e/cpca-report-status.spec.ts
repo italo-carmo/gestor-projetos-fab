@@ -898,112 +898,170 @@ test("indicadores e gráfico separam somente em apuração e concluído", async 
   ).toHaveCount(0);
 });
 
-test("estatísticas de envolvidos abrem o reporte no fluxo de origem", async ({
+test("estatísticas de envolvidos filtram reportes e abrem o fluxo de origem", async ({
   page,
 }, testInfo) => {
-  await setup(page, "ALL", [
-    report("CPCA-EXEMPLO-01", "RECEIVED"),
-    { ...report("SMIF-EXEMPLO-02", "RECEIVED"), workflowScope: "SMIF" },
-  ]);
-  await page.route("**/participant-stats*", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            id: "1",
-            role: "VICTIM",
-            kind: "MILITAR",
-            fullName: "Marina Exemplo",
-            ending: "3456",
-            cases: [
-              {
-                id: "CPCA-EXEMPLO-01",
-                caseNumber: "CPCA-EXEMPLO-01",
-                workflowScope: "CPCA",
-              },
-              {
-                id: "SMIF-EXEMPLO-02",
-                caseNumber: "SMIF-EXEMPLO-02",
-                workflowScope: "SMIF",
-              },
-            ],
-          },
-          {
-            id: "3",
-            role: "VICTIM",
-            kind: "CIVIL",
-            fullName: "Joana Exemplo",
-            ending: "7735",
-            cases: [
-              {
-                id: "CPCA-EXEMPLO-01",
-                caseNumber: "CPCA-EXEMPLO-01",
-                workflowScope: "CPCA",
-              },
-            ],
-          },
-          {
-            id: "2",
-            role: "ACCUSED",
-            kind: "CIVIL",
-            fullName: "Vicente Exemplo",
-            ending: "4725",
-            cases: [
-              {
-                id: "CPCA-EXEMPLO-01",
-                caseNumber: "CPCA-EXEMPLO-01",
-                workflowScope: "CPCA",
-              },
-            ],
-          },
-        ],
-      },
-    }),
+  const alfa = { id: "alfa", code: "BAAL", name: "Base Aérea Alfa" };
+  const bravo = { id: "bravo", code: "BABR", name: "Base Aérea Bravo" };
+  const aberto = {
+    ...report("CPCA-2026-0012", "RECEIVED"),
+    locality: alfa,
+    localityId: alfa.id,
+    omId: alfa.id,
+  };
+  const concluido = {
+    ...report("SMIF-2026-0008", "CONCLUDED", "2025-12-10T12:00:00Z"),
+    workflowScope: "SMIF",
+    locality: bravo,
+    localityId: bravo.id,
+    omId: bravo.id,
+    complaintType: "SEXUAL",
+    detailedViolenceType: "ASSEDIO_SEXUAL",
+    procedureType: "SINDICANCIA",
+  };
+  const reportSummary = (item: typeof aberto) => ({
+    id: item.id,
+    caseNumber: item.caseNumber,
+    workflowScope: item.workflowScope,
+    om: item.locality,
+    complaintType: item.complaintType,
+    incidentYear: item.incidentDate
+      ? Number(item.incidentDate.slice(0, 4))
+      : null,
+    reportedYear: Number(item.reportedAt.slice(0, 4)),
+    procedureType: item.procedureType,
+    status: item.status === "CONCLUDED" ? "CONCLUDED" : "INVESTIGATION",
+  });
+  const people = [
+    {
+      id: "1",
+      role: "VICTIM",
+      kind: "MILITAR",
+      fullName: "Marina Exemplo",
+      ending: "3456",
+      cases: [reportSummary(aberto), reportSummary(concluido)],
+    },
+    {
+      id: "2",
+      role: "VICTIM",
+      kind: "CIVIL",
+      fullName: "Joana Exemplo",
+      ending: "7735",
+      cases: [reportSummary(aberto)],
+    },
+    {
+      id: "3",
+      role: "ACCUSED",
+      kind: "CIVIL",
+      fullName: "Vicente Exemplo",
+      ending: "4725",
+      cases: [reportSummary(aberto)],
+    },
+  ];
+  await setup(page, "ALL", [aberto, concluido]);
+  await page.route("**/locality-options*", (route) =>
+    route.fulfill({ json: { items: [alfa, bravo] } }),
   );
+  await page.route("**/participant-stats*", (route) => {
+    const filters = new URL(route.request().url()).searchParams;
+    const items = people
+      .map((person) => ({
+        ...person,
+        cases: person.cases.filter((item) =>
+          [
+            ["complaintType", item.complaintType],
+            ["localityId", item.om.id],
+            ["incidentYear", item.incidentYear],
+            ["reportedYear", item.reportedYear],
+            ["procedureType", item.procedureType],
+            ["status", item.status],
+          ].every(
+            ([key, value]) =>
+              !filters.has(String(key)) ||
+              filters.get(String(key)) === String(value),
+          ),
+        ),
+      }))
+      .filter((person) => person.cases.length);
+    return route.fulfill({ json: { items } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/complaint-participants");
   await page.getByRole("tab", { name: "Acusados" }).click();
   await expect(page.getByText("Vicente Exemplo")).toBeVisible();
   await page.getByRole("tab", { name: "Vítimas" }).click();
-  await page
-    .getByRole("button", { name: /Marina Exemplo.*2 reportes/ })
-    .click();
-  await expect(
-    page
-      .locator(".MuiCollapse-entered")
-      .getByRole("link", { name: "SMIF-EXEMPLO-02" }),
-  ).toBeVisible();
+  const marina = page
+    .getByRole("article")
+    .filter({ hasText: "Marina Exemplo" });
+  await expect(marina.getByText("2 reportes")).toBeVisible();
+  await expect(marina.getByText("BAAL - Base Aérea Alfa")).toBeVisible();
+  await expect(marina.getByText("BABR - Base Aérea Bravo")).toBeVisible();
+  await expect(marina.getByText("Assédio sexual")).toBeVisible();
+  await expect(marina.getByText("Sindicância")).toBeVisible();
+  await expect(marina.getByText("2025")).toBeVisible();
+  await expect(marina.getByText("Em apuração")).toBeVisible();
+  await expect(marina.getByText("Concluído")).toBeVisible();
   await page.screenshot({
     animations: "disabled",
     path: testInfo.outputPath("estatisticas-desktop.png"),
   });
+
+  for (const [field, option] of [
+    ["Tipo de assédio", "Assédio sexual"],
+    ["Procedimento administrativo", "Sindicância"],
+    ["Status", "Concluído"],
+  ]) {
+    await page.getByRole("combobox", { name: new RegExp(`^${field}`) }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  }
+  const om = page.getByRole("combobox", { name: "OM", exact: true });
+  await om.fill("Bravo");
+  await page.getByRole("option", { name: "BABR - Base Aérea Bravo" }).click();
+  await page.getByLabel("Ano do fato").fill("2025");
+  const finalRequest = page.waitForRequest(
+    (request) =>
+      request.url().includes("/participant-stats") &&
+      new URL(request.url()).searchParams.has("reportedYear"),
+  );
+  await page.getByLabel("Ano da notificação").fill("2026");
+  const applied = new URL((await finalRequest).url()).searchParams;
+  expect(Object.fromEntries(applied)).toEqual({
+    complaintType: "SEXUAL",
+    localityId: "bravo",
+    incidentYear: "2025",
+    reportedYear: "2026",
+    procedureType: "SINDICANCIA",
+    status: "CONCLUDED",
+  });
+  await expect(marina.getByText("1 reporte", { exact: true })).toBeVisible();
+  await expect(
+    marina.getByRole("link", { name: aberto.caseNumber }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Joana Exemplo")).toHaveCount(0);
+  await page.getByRole("button", { name: "Limpar filtros" }).click();
+  await expect(marina.getByText("2 reportes")).toBeVisible();
+
   await page.setViewportSize({ width: 320, height: 760 });
   await page.reload();
-  await page
-    .getByRole("button", { name: /Marina Exemplo.*2 reportes/ })
-    .click();
-  await expect(
-    page
-      .locator(".MuiCollapse-entered")
-      .getByRole("link", { name: "SMIF-EXEMPLO-02" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "SMIF-EXEMPLO-02" }),
-  ).toBeVisible();
+  const smifLink = marina.getByRole("link", { name: concluido.caseNumber });
+  await expect(smifLink).toBeVisible();
   expect(
     await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
+      () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
   await page.screenshot({
     animations: "disabled",
+    fullPage: true,
     path: testInfo.outputPath("estatisticas-320.png"),
   });
-  await page.getByRole("link", { name: "SMIF-EXEMPLO-02" }).click();
+  await smifLink.click();
   const drawer = page.locator(".MuiDrawer-paperAnchorRight");
   await expect(
     drawer.getByText("Identificação pendente no reporte · acusado, vítima 1."),
   ).toBeVisible();
   await expect(
-    drawer.getByText("SMIF-EXEMPLO-02", { exact: false }).first(),
+    drawer.getByText(concluido.caseNumber, { exact: false }).first(),
   ).toBeVisible();
 });

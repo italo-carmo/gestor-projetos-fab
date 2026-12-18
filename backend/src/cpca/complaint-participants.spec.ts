@@ -225,4 +225,105 @@ describe('identificação no reporte', () => {
     ).rejects.toMatchObject({ response: { code: 'RBAC_FORBIDDEN' } });
     expect(directory.lookupBySaram).not.toHaveBeenCalled();
   });
+
+  it('recorta os reportes antes de montar o ranking e a distribuição executiva', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        ...civil,
+        role: 'VICTIM',
+        slot: 'v1',
+        report: {
+          id: 'case-1',
+          caseNumber: 'CPCA-001',
+          workflowScope: 'CPCA',
+          om: { code: 'OM', name: 'OM Exemplo' },
+          locality: null,
+          complaintType: 'MORAL',
+          incidentDate: new Date('2024-12-31T23:59:00.000Z'),
+          reportedAt: new Date('2025-01-01T00:30:00.000Z'),
+          procedureType: 'IPM',
+          status: 'INVESTIGATION',
+          procedureCurrentSituation: 'ARQUIVADO_PELA_JUSTICA',
+        },
+      },
+    ]);
+    const groupBy = jest
+      .fn()
+      .mockResolvedValue([
+        {
+          role: 'VICTIM',
+          kind: 'CIVIL',
+          identifier: civil.identifier,
+          _count: { _all: 1 },
+        },
+      ]);
+    const service = new CpcaService(
+      {
+        complaintParticipant: { findMany, groupBy },
+      } as unknown as PrismaService,
+      {} as AuditService,
+    );
+    const user: RbacUser = {
+      id: 'viewer',
+      name: 'Teste',
+      email: 'teste@example.invalid',
+      executiveHidePii: false,
+      moduleAccessOverrides: [],
+      roles: [],
+      permissions: [
+        { resource: 'cpca_cases', action: 'view', scope: 'NATIONAL' },
+        { resource: 'smif_complaints', action: 'view', scope: 'NATIONAL' },
+      ],
+    };
+    const filters = {
+      localityId: 'local',
+      complaintType: 'MORAL',
+      incidentYear: '2024',
+      reportedYear: '2025',
+      procedureType: 'IPM',
+      status: 'CONCLUDED',
+    };
+
+    const ranking = await service.participantStats(user, undefined, filters);
+    expect(ranking).toMatchObject({
+      items: [
+        {
+          cases: [
+            {
+              caseNumber: 'CPCA-001',
+              incidentYear: 2024,
+              reportedYear: 2025,
+              status: 'CONCLUDED',
+            },
+          ],
+        },
+      ],
+    });
+    const reportWhere = expect.objectContaining({
+      omId: 'local',
+      complaintType: 'MORAL',
+      incidentDate: {
+        gte: new Date('2024-01-01Z'),
+        lt: new Date('2025-01-01Z'),
+      },
+      reportedAt: { gte: new Date('2025-01-01Z'), lt: new Date('2026-01-01Z') },
+      procedureType: 'IPM',
+      OR: expect.arrayContaining([
+        { status: { in: ['CONCLUDED', 'ARCHIVED'] } },
+      ]),
+    });
+    const where = { report: { OR: [reportWhere, reportWhere] } };
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+
+    const aggregate = await service.participantStats(
+      { ...user, executiveHidePii: true },
+      undefined,
+      filters,
+    );
+    expect(groupBy).toHaveBeenCalledWith(expect.objectContaining({ where }));
+    expect(aggregate).toEqual({
+      distribution: [{ role: 'VICTIM', reports: 1, people: 1 }],
+    });
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
 });

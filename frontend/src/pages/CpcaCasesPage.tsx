@@ -100,7 +100,10 @@ import { ConfirmDialog } from "../components/dialogs/ConfirmDialog";
 import { EmptyState } from "../components/states/EmptyState";
 import { ErrorState } from "../components/states/ErrorState";
 import { SkeletonState } from "../components/states/SkeletonState";
-import { readComplaintViolenceTypes } from "../features/complaintViolenceTypes";
+import {
+  COMPLAINT_TYPE_OPTIONS,
+  readComplaintViolenceTypes,
+} from "../features/complaintViolenceTypes";
 import {
   getCpcaCaseInconsistencies,
   syncCpcaWorkflowStatus,
@@ -137,6 +140,7 @@ import {
 } from "../features/complaintProcedureOptions";
 import {
   clearComplaintFilterParams,
+  readComplaintYearFilter,
   resolveComplaintOrigin,
   type ComplaintWorkflow,
 } from "../features/complaintsNavigation";
@@ -221,11 +225,6 @@ const STATUS_CHIP_STYLES: Record<
     borderColor: "rgba(84, 110, 122, 0.3)",
   },
 };
-
-const COMPLAINT_TYPE_OPTIONS = [
-  { value: "MORAL", label: "Assédio moral" },
-  { value: "SEXUAL", label: "Assédio sexual" },
-];
 
 const NOTIFIER_TYPE_OPTIONS = [
   { value: "VITIMA", label: "Vítima" },
@@ -1027,10 +1026,6 @@ function ReportKpiCard({
       </CardContent>
     </Card>
   );
-}
-
-function readComplaintYearFilter(value: string) {
-  return /^\d{4}$/.test(value) && value !== "0000" ? value : undefined;
 }
 
 type ReportLocality = { id: string; code: string; name: string };

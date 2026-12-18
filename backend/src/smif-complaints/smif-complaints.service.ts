@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   type ComplaintListFilters,
+  type ComplaintParticipantStatsFilters,
   CpcaService,
   SMIF_WORKFLOW_CONTEXT,
 } from '../cpca/cpca.service';
@@ -22,8 +23,8 @@ export class SmifComplaintsService {
     return this.cpca.list(filters, user, SMIF_WORKFLOW_CONTEXT);
   }
 
-  participantStats(user: RbacUser, localityId?: string) {
-    return this.cpca.participantStats(user, SMIF_WORKFLOW_CONTEXT, localityId);
+  participantStats(user: RbacUser, filters: ComplaintParticipantStatsFilters) {
+    return this.cpca.participantStats(user, SMIF_WORKFLOW_CONTEXT, filters);
   }
 
   lookupMilitary(saram: string, user: RbacUser) {

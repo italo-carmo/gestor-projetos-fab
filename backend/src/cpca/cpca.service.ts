@@ -120,6 +120,16 @@ export type ComplaintListFilters = {
   pageSize?: string;
 };
 
+export type ComplaintParticipantStatsFilters = Pick<
+  ComplaintListFilters,
+  | 'localityId'
+  | 'complaintType'
+  | 'incidentYear'
+  | 'reportedYear'
+  | 'procedureType'
+  | 'status'
+>;
+
 type ComplaintHistoryFilters = ComplaintListFilters & {
   action?: string;
   actor?: string;
@@ -355,10 +365,10 @@ export class CpcaService {
   async participantStats(
     user: RbacUser,
     context = CPCA_WORKFLOW_CONTEXT,
-    localityId?: string,
+    filters: ComplaintParticipantStatsFilters = {},
   ) {
     const report = await this.buildReportListWhere(
-      { scope: 'ALL', localityId },
+      { ...filters, scope: 'ALL' },
       user,
       context,
     );
@@ -396,10 +406,38 @@ export class CpcaService {
         { slot: 'asc' },
       ],
       include: {
-        report: { select: { id: true, caseNumber: true, workflowScope: true } },
+        report: {
+          select: {
+            id: true,
+            caseNumber: true,
+            workflowScope: true,
+            om: { select: { code: true, name: true } },
+            locality: { select: { code: true, name: true } },
+            complaintType: true,
+            incidentDate: true,
+            reportedAt: true,
+            procedureType: true,
+            status: true,
+            procedureCurrentSituation: true,
+          },
+        },
       },
     });
-    return { items: rankParticipants(rows) };
+    const items = rankParticipants(rows).map(({ cases, ...person }) => ({
+      ...person,
+      cases: cases.map((item) => ({
+        id: item.id,
+        caseNumber: item.caseNumber,
+        workflowScope: item.workflowScope,
+        om: item.om ?? item.locality,
+        complaintType: item.complaintType,
+        incidentYear: item.incidentDate?.getUTCFullYear() ?? null,
+        reportedYear: item.reportedAt.getUTCFullYear(),
+        procedureType: item.procedureType,
+        status: getComplaintReportStatus(item),
+      })),
+    }));
+    return { items };
   }
 
   async localityOptions(
